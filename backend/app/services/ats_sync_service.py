@@ -979,7 +979,17 @@ async def _fetch_company_postings(
     elif ats_type == "amazon":
         outcome = await _fetch_amazon_jobs(client, company, limit=min(limit, 300))
     elif ats_type == "zwayam":
-        outcome = await _fetch_zwayam_jobs(client, company, ats_slug, limit=min(limit, 250))
+        from app.config.companies_registry import COMPANIES_BY_SLUG
+        from app.fetchers.ats.zwayam import ZwayamATSAdapter
+
+        adapter = ZwayamATSAdapter(COMPANIES_BY_SLUG[company.slug])
+        postings, india_total = await adapter.fetch_jobs(client, limit=min(limit, 250))
+        outcome = AdapterFetchOutcome(
+            postings=postings,
+            total_global=getattr(adapter, "_last_portal_fetched_count", len(postings)),
+            india_matched=india_total if india_total is not None else len(postings),
+            endpoint_url="https://public.zwayam.com/jobs/search",
+        )
     elif ats_type == "atlassian":
         from app.config.companies_registry import COMPANIES_BY_SLUG
         from app.fetchers.ats.atlassian import AtlassianATSAdapter

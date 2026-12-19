@@ -79,7 +79,7 @@ function buildCheckoutUrl(job: {
 }
 
 function formatRelativeDate(iso: string | null): string {
-  if (!iso) return "Recently synced";
+  if (!iso) return "Recently posted";
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
   const diffDays = Math.floor((Date.now() - dt.getTime()) / (1000 * 60 * 60 * 24));
@@ -125,8 +125,6 @@ export default function VerifiedJobsPage({
 }: VerifiedJobsPageProps) {
   const { user, authFetch } = useAuth();
   const { pushToast } = useToast();
-  const profilePct = user?.candidate_profile?.completion_percentage ?? 0;
-  const meetsProfileGate = Boolean(user?.candidate_profile?.meets_referral_gate);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const [searchInput, setSearchInput] = useState(() => {
@@ -313,7 +311,7 @@ export default function VerifiedJobsPage({
         params.set("page", String(page));
         params.set("page_size", "50");
 
-        const res = shortlistOnly
+        const res = user
           ? await authFetch(`/api/v1/jobs?${params.toString()}`, {
               signal: controller.signal,
             })
@@ -363,6 +361,8 @@ export default function VerifiedJobsPage({
     postedWithinDays,
     sortBy,
     page,
+    user?.id,
+    user?.candidate_profile?.total_experience_years,
   ]);
 
   function toggleValue(
@@ -442,9 +442,10 @@ export default function VerifiedJobsPage({
       });
     }
     if (shortlistOnly) {
+      const exp = user?.candidate_profile?.total_experience_years;
       pills.push({
         key: "shortlist-only",
-        label: "Resume Shortlist (≥70%)",
+        label: exp && exp > 0 ? `Resume Shortlist (${exp} yrs ±1 & role)` : "Resume Shortlist (role match)",
         onRemove: () => setShortlistOnly(false),
       });
     }
@@ -503,6 +504,17 @@ export default function VerifiedJobsPage({
       setLoadingDetail(false);
     }
   }
+
+  // Open the Details drawer directly when navigated with ?jobId=<uuid> (e.g. from Landing Page)
+  const openedInitialJobRef = useRef<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const targetJobId = params.get("jobId");
+    if (targetJobId && openedInitialJobRef.current !== targetJobId) {
+      openedInitialJobRef.current = targetJobId;
+      void openJobDetail(targetJobId, "details");
+    }
+  }, []);
 
   // Lazy-hydrate full posting description when the details drawer opens for a stub/empty row
   useEffect(() => {
@@ -621,12 +633,6 @@ export default function VerifiedJobsPage({
               onClick={() => {
                 if (!user) {
                   onNavigate("/login");
-                  return;
-                }
-                if (!meetsProfileGate && !shortlistOnly) {
-                  setErrorMsg(
-                    `Complete your profile to >=80% (currently ${profilePct}%) to unlock Resume Shortlist matching.`
-                  );
                   return;
                 }
                 setShortlistOnly((prev) => !prev);
@@ -1163,7 +1169,13 @@ export default function VerifiedJobsPage({
                 {jobsData.items.map((job: JobCardOut) => {
                   const extraSkills = Math.max(0, job.skills.length - 4);
                   return (
-                    <Card key={job.id} interactive padding="md">
+                    <Card
+                      key={job.id}
+                      interactive
+                      padding="md"
+                      className="cursor-pointer"
+                      onClick={() => openJobDetail(job.id)}
+                    >
                       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div className="min-w-0 flex-1 space-y-2.5">
                           {/* Top row: Company monogram + active referrers + relative date */}
@@ -1256,7 +1268,10 @@ export default function VerifiedJobsPage({
                         </div>
 
                         {/* Actions */}
-                        <div className="flex shrink-0 flex-row items-center gap-2 sm:flex-col sm:items-end">
+                        <div
+                          className="flex shrink-0 flex-row items-center gap-2 sm:flex-col sm:items-end"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {job.verified_referrers_count === 0 ? (
                             <button
                               type="button"

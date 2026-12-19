@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import Text, and_, cast, delete, func, or_, select
+from sqlalchemy import Text, and_, case, cast, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,7 @@ from app.db.models import (
 )
 from app.db.repository import ensure_company, seed_all_companies
 from app.db.session import get_db
+from app.fetchers.utils import classify_normalized_role
 from app.fetchers.walkin_parser import DEFAULT_WALKIN_DOCUMENTS, classify_walkin_category
 from app.fetchers.walkin_scout import is_valid_walkin_drive, parse_walkin_post_with_ai
 from app.schemas.job import (
@@ -55,6 +56,7 @@ from app.services.job_description_hydrator import (
     clear_hydration_cooldown,
     hydrate_job_description,
     is_placeholder_description,
+    is_truncated_teaser_description,
     mark_hydration_attempted,
     should_attempt_hydration,
 )
@@ -467,29 +469,9 @@ async def list_jobs(
         if current_user is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Sign in to view jobs shortlisted for your resume.",
+                detail="Sign in to view jobs matched to your profile.",
             )
         shortlist_profile = current_user.candidate_profile
-        completion_pct = (
-            calculate_completion_percentage(shortlist_profile)
-            if shortlist_profile is not None
-            else 0
-        )
-        if shortlist_profile is None or completion_pct < 80:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Complete your profile to >=80% (currently {completion_pct}%) "
-                    "to unlock resume shortlist matching."
-                ),
-            )
-        max_eligible_min_exp = int(math.floor(float(shortlist_profile.total_experience_years or 0.0) + 1.0))
-        filters.append(
-            or_(
-                Job.experience_min_years.is_(None),
-                Job.experience_min_years <= max_eligible_min_exp,
-            )
-        )
 
     if q and q.strip():
         pattern = f"%{q.strip()}%"
@@ -568,16 +550,64 @@ async def list_jobs(
                 Company.name.asc(),
             )
         else:
-            order_clauses = (
-                Job.posted_at.desc().nulls_last(),
-                Job.last_seen_at.desc(),
-                Company.name.asc(),
+            cand_exp_default = (
+                float(current_user.candidate_profile.total_experience_years or 0.0)
+                if (
+                    not shortlist_only
+                    and current_user is not None
+                    and current_user.candidate_profile is not None
+                    and exp_min is None
+                    and exp_max is None
+                )
+                else 0.0
             )
+            if cand_exp_default > 0:
+                def_lo = max(0, int(math.floor(cand_exp_default - 1.0)))
+                def_hi = int(math.ceil(cand_exp_default + 1.0))
+                exp_bucket = case(
+                    (
+                        and_(
+                            Job.experience_min_years.is_not(None),
+                            Job.experience_min_years <= def_hi,
+                            or_(
+                                Job.experience_max_years.is_(None),
+                                Job.experience_max_years >= def_lo,
+                            ),
+                        ),
+                        0,
+                    ),
+                    (Job.experience_min_years.is_(None), 1),
+                    else_=2,
+                )
+                order_clauses = (
+                    exp_bucket.asc(),
+                    Job.posted_at.desc().nulls_last(),
+                    Job.last_seen_at.desc(),
+                    Company.name.asc(),
+                )
+            else:
+                order_clauses = (
+                    Job.posted_at.desc().nulls_last(),
+                    Job.last_seen_at.desc(),
+                    Company.name.asc(),
+                )
 
     offset = (page - 1) * page_size
     matched_scores: dict[UUID, int] = {}
 
-    if shortlist_only and shortlist_profile is not None:
+    if shortlist_only:
+        cand_exp = float(shortlist_profile.total_experience_years or 0.0) if shortlist_profile else 0.0
+        cand_role = (
+            classify_normalized_role(
+                (shortlist_profile.headline or ""),
+                list(shortlist_profile.skills or []),
+            )
+            if shortlist_profile
+            else "Other"
+        )
+        exp_lo = max(0, int(math.floor(cand_exp - 1.0))) if cand_exp > 0 else None
+        exp_hi = int(math.ceil(cand_exp + 1.0)) if cand_exp > 0 else None
+
         candidate_stmt = (
             select(Job, Company)
             .join(Company, Job.company_id == Company.id)
@@ -585,25 +615,45 @@ async def list_jobs(
             .order_by(*order_clauses)
         )
         all_rows = (await db.execute(candidate_stmt)).all()
-        shortlisted_rows: list[tuple[Job, Company, int]] = []
+        ranked_rows: list[tuple[Job, Company, int, int]] = []
         for job, company in all_rows:
-            match_res = compute_match_score(shortlist_profile, job)
-            if match_res.match_score >= 70:
-                shortlisted_rows.append((job, company, match_res.match_score))
-                matched_scores[job.id] = match_res.match_score
+            exp_match = False
+            if exp_lo is not None and exp_hi is not None and job.experience_min_years is not None:
+                j_min = job.experience_min_years
+                j_max = job.experience_max_years
+                if j_min <= exp_hi and (j_max is None or j_max >= exp_lo):
+                    exp_match = True
+            role_match = cand_role != "Other" and job.normalized_role == cand_role
+
+            if exp_lo is not None or cand_role != "Other":
+                if exp_match and role_match:
+                    tier = 3
+                elif exp_match:
+                    tier = 2
+                elif role_match and job.experience_min_years is None:
+                    tier = 1
+                else:
+                    continue
+            else:
+                tier = 1
+
+            score = compute_match_score(shortlist_profile, job).match_score if shortlist_profile else 0
+            matched_scores[job.id] = score
+            ranked_rows.append((job, company, tier, score))
 
         if sort_by == "newest":
-            shortlisted_rows.sort(
+            ranked_rows.sort(
                 key=lambda item: (
                     item[2],
+                    item[3],
                     item[0].posted_at or item[0].last_seen_at,
                 ),
                 reverse=True,
             )
 
-        total = len(shortlisted_rows)
+        total = len(ranked_rows)
         total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
-        rows = [(job, company) for job, company, _score in shortlisted_rows[offset : offset + page_size]]
+        rows = [(job, company) for job, company, _tier, _score in ranked_rows[offset : offset + page_size]]
     else:
         count_stmt = select(func.count(Job.id)).select_from(Job).join(Company).where(where_clause)
         total = int((await db.execute(count_stmt)).scalar_one() or 0)
@@ -1078,7 +1128,7 @@ async def hydrate_job_description_endpoint(
     if job is None or not job.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active job not found")
 
-    if not is_placeholder_description(job.description):
+    if not is_truncated_teaser_description(job):
         about_text, qualifications = _split_description_and_qualifications(job.description)
         min_exp = job.experience_min_years
         return HydrateDescriptionResponse(
@@ -1201,7 +1251,7 @@ async def get_job_detail(
         description=job.description,
         about_description=about_text,
         qualifications=qualifications,
-        needs_description_hydration=is_placeholder_description(job.description),
+        needs_description_hydration=is_truncated_teaser_description(job),
     )
 
 

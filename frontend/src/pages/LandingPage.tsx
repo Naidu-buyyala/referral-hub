@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BadgeCheck,
   Briefcase,
+  Calendar,
   CheckCircle2,
   Clock,
   Lock,
@@ -27,13 +28,26 @@ import type { JobCardOut, SupportedCompanyOut } from "../types/job";
 
 interface LandingPageProps {
   onExploreJobs: (companyFilter?: string) => void;
+  onOpenJob?: (job: JobCardOut) => void;
   onRequestReferral?: (job: JobCardOut) => void;
   onBecomeReferrer: () => void;
   onOpenCustomJob?: () => void;
 }
 
+function formatPostedDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  const diffDays = Math.floor((Date.now() - dt.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) return "Today";
+  if (diffDays === 1) return "1d ago";
+  if (diffDays < 30) return `${diffDays}d ago`;
+  return dt.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
 export default function LandingPage({
   onExploreJobs,
+  onOpenJob,
   onRequestReferral,
   onBecomeReferrer,
   onOpenCustomJob,
@@ -318,7 +332,7 @@ export default function LandingPage({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <span className="text-xs font-bold tracking-wider text-indigo-600 uppercase">
-              Freshly Synced
+              Recently Posted Jobs
             </span>
             <h2 className="mt-1 font-heading text-2xl font-extrabold tracking-tight text-slate-950">
               Featured India Openings
@@ -351,8 +365,22 @@ export default function LandingPage({
             </Card>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {featuredJobs.map((job) => (
-                <Card key={job.id} interactive padding="md">
+              {featuredJobs.map((job) => {
+                const openThisJob = () => {
+                  if (onOpenJob) {
+                    onOpenJob(job);
+                  } else {
+                    onExploreJobs(job.company_name);
+                  }
+                };
+                return (
+                <Card
+                  key={job.id}
+                  interactive
+                  padding="md"
+                  className="cursor-pointer"
+                  onClick={openThisJob}
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <CompanyLogo companyName={job.company_name} size="lg" />
@@ -374,10 +402,18 @@ export default function LandingPage({
                         </div>
                       </div>
                     </div>
-                    {job.workplace_type &&
-                      job.workplace_type.toLowerCase() !== "not specified" && (
-                        <Badge variant="neutral">{job.workplace_type}</Badge>
+                    <div className="flex flex-col items-end gap-1.5">
+                      {job.workplace_type &&
+                        job.workplace_type.toLowerCase() !== "not specified" && (
+                          <Badge variant="neutral">{job.workplace_type}</Badge>
+                        )}
+                      {formatPostedDate(job.posted_at) && (
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-slate-400 tabular-nums">
+                          <Calendar className="h-3 w-3" />
+                          Posted {formatPostedDate(job.posted_at)}
+                        </span>
                       )}
+                    </div>
                   </div>
 
                   <h3 className="mt-3 line-clamp-1 text-base font-bold text-slate-900">
@@ -412,7 +448,10 @@ export default function LandingPage({
                       {job.verified_referrers_count > 0 && onRequestReferral && (
                         <button
                           type="button"
-                          onClick={() => onRequestReferral(job)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRequestReferral(job);
+                          }}
                           className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-indigo-700"
                         >
                           Request Referral
@@ -420,7 +459,10 @@ export default function LandingPage({
                       )}
                       <button
                         type="button"
-                        onClick={() => onExploreJobs(job.company_name)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openThisJob();
+                        }}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
                       >
                         Explore <ArrowRight className="h-3.5 w-3.5" />
@@ -428,7 +470,8 @@ export default function LandingPage({
                     </div>
                   </div>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

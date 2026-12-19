@@ -474,7 +474,7 @@ _ROLE_RULES: list[tuple[str, re.Pattern[str]]] = [
     (
         "Backend",
         re.compile(
-            r"\b(?:back[\s-]?end|software\s+(?:engineer|dev|development)|sde\b|systems\s+engineer|distributed\s+systems|core\s+infrastructure|platform\s+software|technical\s+architect|solutions?\s+architect)\b",
+            r"\b(?:back[\s-]?end|software\s+(?:engineer(?:ing)?|developer|dev\b|development)|programmer|sde\b|swe\b|mts\b|systems?\s+engineer|distributed\s+systems|core\s+infrastructure|platform\s+software|technical\s+architect|solutions?\s+architect)\b",
             re.IGNORECASE,
         ),
     ),

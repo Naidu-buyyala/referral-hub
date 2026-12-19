@@ -38,3 +38,5 @@ frontend/ios/DerivedData/
 Thumbs.db
 .vscode/
 .idea/
+
+backend/.env.example

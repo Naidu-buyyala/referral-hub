@@ -78,6 +78,17 @@ def is_placeholder_description(text: str | None) -> bool:
     return any(pat in low for pat in _PLACEHOLDER_PATTERNS)
 
 
+def is_truncated_teaser_description(job: Job) -> bool:
+    """Return True for placeholder descriptions OR Zwayam's 300-char truncated teasers."""
+    if is_placeholder_description(job.description):
+        return True
+    url = (job.apply_url or "").lower()
+    desc_len = len((job.description or "").strip())
+    if "/jobview/" in url and desc_len <= 350:
+        return True
+    return False
+
+
 def clean_html_preserving_formatting(raw_html: str | None) -> str:
     """Convert raw or entity-escaped HTML into clean formatted text preserving paragraphs & bullets."""
     if not raw_html or not raw_html.strip():
@@ -458,6 +469,50 @@ async def _hydrate_google(
     return ""
 
 
+async def _hydrate_zwayam(
+    client: httpx.AsyncClient,
+    job: Job,
+    board_token: str | None,
+    headers: dict[str, str],
+) -> str:
+    """Fetch complete `longDescription` from Zwayam careers detail API."""
+    url = (job.apply_url or "").strip()
+    if "/jobview/" not in url or not board_token:
+        return ""
+    import base64
+
+    cid_raw = board_token.split("|", 1)[0].strip()
+    domain = board_token.split("|", 1)[1].strip() if "|" in board_token else urlparse(url).netloc
+    try:
+        company_id_int = int(cid_raw) if cid_raw.isdigit() else int(base64.b64decode(cid_raw).decode().strip())
+    except Exception:
+        return ""
+    job_url_slug = url.split("/jobview/", 1)[1].split("?", 1)[0].strip("/")
+    if not job_url_slug:
+        return ""
+    try:
+        r = await client.post(
+            "https://public.zwayam.com/jobs-service/v1/jobs/careersite",
+            headers={
+                **headers,
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "Origin": f"https://{domain}",
+                "Referer": f"https://{domain}/",
+            },
+            json={"companyId": company_id_int, "jobUrl": job_url_slug},
+        )
+        if r.status_code == 200:
+            raw = str((r.json() or {}).get("longDescription") or "")
+            cleaned = clean_html_preserving_formatting(raw)
+            cleaned = re.sub(r"([A-Za-z])\?(s|t|m|d|ll|re|ve)\b", r"\1'\2", cleaned)
+            if not is_placeholder_description(cleaned):
+                return cleaned
+    except Exception as exc:
+        logger.debug("Zwayam hydration failed (%s): %s", job_url_slug, exc)
+    return ""
+
+
 async def _hydrate_generic_html(
     client: httpx.AsyncClient,
     url: str,
@@ -542,6 +597,8 @@ async def fetch_hydrated_description_text(
             text = await _hydrate_smartrecruiters(client, job, board_token, headers)
         elif "myworkdayjobs.com" in low_url or ats_type == "workday":
             text = await _hydrate_workday(client, job, headers)
+        elif "/jobview/" in low_url or ats_type == "zwayam":
+            text = await _hydrate_zwayam(client, job, board_token, headers)
 
         if is_placeholder_description(text) and apply_url and "greenhouse.io" not in low_url:
             html_text = await _hydrate_generic_html(client, apply_url, headers)
@@ -588,7 +645,7 @@ async def hydrate_job_description(
     commit: bool = True,
 ) -> Job:
     """Hydrate a job's missing/placeholder description from ATS/portal and persist to DB."""
-    if not is_placeholder_description(job.description):
+    if not is_truncated_teaser_description(job):
         return job
 
     company = await db.get(Company, job.company_id)

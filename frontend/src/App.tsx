@@ -116,6 +116,9 @@ export default function App() {
               if (company) setInitialCompanyFilter(company);
               navigate("/verified-jobs");
             }}
+            onOpenJob={(job) =>
+              navigate(`/verified-jobs?jobId=${encodeURIComponent(job.id)}`)
+            }
             onRequestReferral={(job) =>
               navigate(
                 `/referrals/checkout?orgName=${encodeURIComponent(job.company_name)}&externalJobId=${encodeURIComponent(job.external_job_id || String(job.id))}`

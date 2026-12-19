@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
-interface CardProps {
+interface CardProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
   className?: string;
   interactive?: boolean;
@@ -19,9 +19,11 @@ export function Card({
   className = "",
   interactive = false,
   padding = "md",
+  ...rest
 }: CardProps) {
   return (
     <div
+      {...rest}
       className={`rounded-2xl border border-slate-200/80 bg-white shadow-xs ${
         interactive
           ? "transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
