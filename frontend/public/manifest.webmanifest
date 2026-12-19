@@ -1,0 +1,17 @@
+{
+  "name": "ReferHub",
+  "short_name": "ReferHub",
+  "description": "Verified employee job referrals across India's top 25 product companies with 24-hour SLA escrow protection.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#4F46E5",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

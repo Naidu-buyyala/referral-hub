@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: referhub_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: referhub
+      POSTGRES_PASSWORD: referhub_dev_password
+      POSTGRES_DB: referhub_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - referhub_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U referhub -d referhub_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  referhub_pgdata:

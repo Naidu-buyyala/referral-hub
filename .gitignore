@@ -1,0 +1,40 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+
+# Python / Backend
+backend/.venv/
+backend/uploads/
+backend/**/__pycache__/
+backend/**/*.pyc
+*.egg-info/
+
+# Frontend / Node / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Capacitor Android build artifacts
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/local.properties
+frontend/android/captures/
+
+# Capacitor iOS build artifacts
+frontend/ios/App/Pods/
+frontend/ios/App/build/
+frontend/ios/DerivedData/
+*.xcarchive
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

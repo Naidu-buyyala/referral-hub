@@ -1,0 +1,1236 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import random
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.timezone import IST_ZONE
+from app.db.models import Company, Job
+from app.fetchers.experience_parser import extract_experience_range
+from app.fetchers.location_filter import is_india_location
+from app.fetchers.utils import (
+    DEFAULT_HEADERS,
+    normalize_india_locations,
+    normalize_workplace_type,
+    parse_date_to_iso,
+    request_with_retry,
+    strip_html,
+)
+from app.schemas.job import RawJobPosting
+from app.services.job_ingestion_service import (
+    is_stale_posting,
+    normalize_raw_job,
+    parse_posted_at,
+)
+from app.services.sla_service import refund_open_requests_for_closed_jobs
+
+ATS_SUPPORTED_TYPES = frozenset(
+    {"greenhouse", "lever", "smartrecruiters", "ashby", "workday", "amazon", "zwayam", "atlassian", "manual"}
+)
+
+_LOCALE_SEGMENT_RE = re.compile(r"^[a-z]{2}(?:-[A-Za-z]{2})?$")
+# Cap per-company HTTP timeout strictly at 10s so broken portals fail fast
+_HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+_DEFAULT_CONCURRENCY = 5
+
+
+@dataclass(frozen=True, slots=True)
+class AdapterFetchOutcome:
+    postings: list[RawJobPosting]
+    total_global: int
+    india_matched: int
+    endpoint_url: str
+
+
+@dataclass(frozen=True, slots=True)
+class CompanySyncResult:
+    company: Company
+    ats_type: str
+    ats_slug: str | None
+    jobs_fetched: int
+    total_global: int
+    india_matched: int
+    date_kept: int
+    jobs_added: int
+    jobs_updated: int
+    jobs_closed: int
+    active_jobs_count: int
+    last_synced_at: datetime
+    last_sync_status: str
+    last_sync_message: str
+
+
+def format_ats_http_error(exc: BaseException, fallback_url: str = "") -> str:
+    """Produce a real diagnostic message for HTTP and timeout failures."""
+    if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
+        return "Timeout after 10s"
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        url_str = str(exc.request.url) if exc.request else (fallback_url or "portal")
+        if code == 404:
+            return f"HTTP 404 from {url_str} — verify ats_slug"
+        if code == 403:
+            return f"HTTP 403 from {url_str} — blocked by portal"
+        return f"HTTP {code} from {url_str}"
+    if isinstance(exc, httpx.RequestError):
+        url_str = str(exc.request.url) if getattr(exc, "request", None) else (fallback_url or "portal")
+        return f"Connection error for {url_str}: {str(exc)[:140]}"
+    return f"{type(exc).__name__}: {str(exc)[:220]}"
+
+
+def _clean_slug_segment(value: str | None) -> str:
+    return (value or "").strip().strip("/").split("?")[0].split("#")[0]
+
+
+def detect_ats_from_url(
+    careers_url: str,
+    *,
+    ats_type_override: str | None = None,
+    ats_slug_override: str | None = None,
+) -> tuple[str, str]:
+    """Infer `(ats_type, ats_slug)` from a company's career portal / ATS URL."""
+    raw_url = (careers_url or "").strip()
+    override_type = (ats_type_override or "").strip().lower()
+    if override_type == "auto":
+        override_type = ""
+    override_slug = _clean_slug_segment(ats_slug_override)
+
+    detected_type = "manual"
+    detected_slug = ""
+
+    if raw_url:
+        parsed = urlparse(raw_url if "://" in raw_url else f"https://{raw_url}")
+        host = (parsed.netloc or "").lower()
+        path_parts = [p for p in parsed.path.split("/") if p]
+        query = parse_qs(parsed.query)
+
+        if "greenhouse.io" in host:
+            detected_type = "greenhouse"
+            for_param = (query.get("for") or [""])[0].strip()
+            if for_param:
+                detected_slug = for_param
+            elif path_parts and path_parts[0] not in {"embed", "v1", "boards"}:
+                detected_slug = path_parts[0]
+        elif "lever.co" in host:
+            detected_type = "lever"
+            if path_parts:
+                detected_slug = path_parts[0]
+        elif "smartrecruiters.com" in host:
+            detected_type = "smartrecruiters"
+            if path_parts:
+                if path_parts[0].lower() == "companies" and len(path_parts) >= 2:
+                    detected_slug = path_parts[1]
+                else:
+                    detected_slug = path_parts[0]
+        elif "ashbyhq.com" in host:
+            detected_type = "ashby"
+            if path_parts:
+                detected_slug = path_parts[0]
+        elif "myworkdayjobs.com" in host:
+            detected_type = "workday"
+            host_parts = host.split(".")
+            tenant = host_parts[0] if host_parts else ""
+            site_parts = [p for p in path_parts if not _LOCALE_SEGMENT_RE.match(p)]
+            site = site_parts[0] if site_parts else ""
+            if tenant and site:
+                detected_slug = f"{tenant}/{site}"
+            elif tenant:
+                detected_slug = tenant
+        elif "amazon.jobs" in host:
+            detected_type = "amazon"
+            detected_slug = "amazon"
+
+    final_type = override_type or detected_type
+    final_slug = override_slug or detected_slug
+    if final_type == "amazon" and not final_slug:
+        final_slug = "amazon"
+    return final_type, final_slug
+
+
+def _parse_workday_coordinates(
+    ats_slug: str,
+    careers_url: str | None = None,
+) -> tuple[str, str, str]:
+    """Resolve `(host, tenant, site)` for a Workday job board."""
+    clean_slug = (ats_slug or "").strip().strip("/")
+    host = ""
+    tenant = ""
+    site = ""
+
+    if careers_url and "myworkdayjobs.com" in careers_url.lower():
+        parsed = urlparse(careers_url if "://" in careers_url else f"https://{careers_url}")
+        host = (parsed.netloc or "").lower()
+        path_parts = [
+            p for p in parsed.path.split("/") if p and not _LOCALE_SEGMENT_RE.match(p)
+        ]
+        if host:
+            tenant = host.split(".")[0]
+        if path_parts:
+            site = path_parts[0]
+
+    if "/" in clean_slug:
+        left, right = clean_slug.split("/", 1)
+        if "." in left and "myworkdayjobs.com" not in left:
+            t_part, wd_part = left.split(".", 1)
+            tenant = t_part.strip()
+            host = f"{tenant}.{wd_part.strip()}.myworkdayjobs.com"
+        elif left:
+            tenant = left.strip()
+        if right:
+            site = right.strip().split("/")[0]
+
+    if not host and tenant:
+        host = f"{tenant}.wd5.myworkdayjobs.com"
+
+    if not host or not tenant or not site:
+        raise ValueError(
+            "Workday ATS slug must identify tenant/site (e.g. 'cisco/Cisco_Careers' or a myworkdayjobs.com URL)."
+        )
+    return host, tenant, site
+
+
+async def _fetch_greenhouse_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+) -> AdapterFetchOutcome:
+    url = f"https://boards-api.greenhouse.io/v1/boards/{ats_slug}/jobs?content=true"
+    resp = await request_with_retry(
+        client, "GET", url, headers=DEFAULT_HEADERS, max_retries=1, timeout=_HTTP_TIMEOUT
+    )
+    payload = resp.json() or {}
+    raw_jobs = payload.get("jobs") or []
+    total_global = len(raw_jobs)
+
+    postings: list[RawJobPosting] = []
+    for item in raw_jobs:
+        title = str(item.get("title") or "").strip()
+        ext_id = str(item.get("id") or "").strip()
+        if not title or not ext_id:
+            continue
+
+        raw_loc = str((item.get("location") or {}).get("name") or "").strip()
+        office_locs = [
+            str(off.get("location") or off.get("name") or "").strip()
+            for off in (item.get("offices") or [])
+            if isinstance(off, dict)
+        ]
+        candidate_locs = [loc for loc in [raw_loc, *office_locs] if loc]
+        if not any(is_india_location(loc) for loc in candidate_locs):
+            continue
+
+        content_text = strip_html(item.get("content"))
+        depts = ", ".join(
+            str(d.get("name") or "").strip()
+            for d in (item.get("departments") or [])
+            if isinstance(d, dict) and str(d.get("name") or "").strip()
+        )
+        description = (
+            f"{depts}\n\n{content_text}".strip()
+            if depts and content_text
+            else (content_text or depts or None)
+        )
+        locs = normalize_india_locations(candidate_locs, filter_to_india=True)
+        workplace = normalize_workplace_type(None, raw_loc, title, (content_text or "")[:400])
+        apply_url = str(item.get("absolute_url") or company.career_portal_url or url).strip()
+        posted_at = parse_date_to_iso(item.get("updated_at") or item.get("first_published"))
+
+        postings.append(
+            RawJobPosting(
+                external_job_id=ext_id,
+                company_name=company.name,
+                title=title,
+                description=description[:12000] if description else None,
+                locations=locs or ["India"],
+                workplace_type=workplace,
+                apply_url=apply_url,
+                posted_at=posted_at,
+                raw_metadata={"departments": depts, "raw_location": raw_loc},
+            )
+        )
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=total_global,
+        india_matched=len(postings),
+        endpoint_url=url,
+    )
+
+
+async def _fetch_lever_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+) -> AdapterFetchOutcome:
+    url = f"https://api.lever.co/v0/postings/{ats_slug}?mode=json"
+    resp = await request_with_retry(
+        client, "GET", url, headers=DEFAULT_HEADERS, max_retries=1, timeout=_HTTP_TIMEOUT
+    )
+    raw_jobs = resp.json()
+    if not isinstance(raw_jobs, list):
+        return AdapterFetchOutcome(postings=[], total_global=0, india_matched=0, endpoint_url=url)
+
+    total_global = len(raw_jobs)
+    postings: list[RawJobPosting] = []
+    for item in raw_jobs:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("text") or "").strip()
+        ext_id = str(item.get("id") or "").strip()
+        if not title or not ext_id:
+            continue
+
+        cats = item.get("categories") or {}
+        raw_loc = str(cats.get("location") or "").strip()
+        all_locs = [str(l).strip() for l in (cats.get("allLocations") or []) if l]
+        candidate_locs = [loc for loc in [raw_loc, *all_locs] if loc]
+        if not any(is_india_location(loc) for loc in candidate_locs):
+            continue
+
+        desc_plain = str(item.get("descriptionPlain") or strip_html(item.get("description")) or "").strip()
+        lists_text = "\n\n".join(
+            f"{lst.get('text', '').strip()}\n{strip_html(lst.get('content'))}".strip()
+            for lst in (item.get("lists") or [])
+            if isinstance(lst, dict)
+        )
+        full_desc = "\n\n".join(p for p in (desc_plain, lists_text) if p).strip() or None
+        locs = normalize_india_locations(candidate_locs, filter_to_india=True)
+        workplace = normalize_workplace_type(
+            str(item.get("workplaceType") or ""),
+            raw_loc,
+            title,
+            (full_desc or "")[:400],
+        )
+        apply_url = str(item.get("hostedUrl") or company.career_portal_url or url).strip()
+        posted_at = parse_date_to_iso(item.get("createdAt"))
+
+        postings.append(
+            RawJobPosting(
+                external_job_id=ext_id,
+                company_name=company.name,
+                title=title,
+                description=full_desc[:12000] if full_desc else None,
+                locations=locs or ["India"],
+                workplace_type=workplace,
+                apply_url=apply_url,
+                posted_at=posted_at,
+                raw_metadata={
+                    "team": str(cats.get("team") or cats.get("department") or ""),
+                    "commitment": str(cats.get("commitment") or ""),
+                },
+            )
+        )
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=total_global,
+        india_matched=len(postings),
+        endpoint_url=url,
+    )
+
+
+async def _fetch_smartrecruiters_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+    sem: asyncio.Semaphore,
+    *,
+    limit: int = 500,
+) -> AdapterFetchOutcome:
+    base_url = f"https://api.smartrecruiters.com/v1/companies/{ats_slug}/postings"
+
+    async def _scan(use_country_filter: bool) -> tuple[list[dict[str, Any]], int]:
+        matched: list[dict[str, Any]] = []
+        scanned = 0
+        offset = 0
+        page_size = 100
+        while len(matched) < limit:
+            params: dict[str, str | int] = {"limit": page_size, "offset": offset}
+            if use_country_filter:
+                params["country"] = "in"
+            resp = await request_with_retry(
+                client,
+                "GET",
+                base_url,
+                headers=DEFAULT_HEADERS,
+                params=params,
+                max_retries=1,
+                timeout=_HTTP_TIMEOUT,
+            )
+            payload = resp.json() or {}
+            content = payload.get("content") or []
+            total_found = int(payload.get("totalFound") or len(content))
+            if offset == 0:
+                scanned = total_found
+            if not content:
+                break
+            for item in content:
+                loc_obj = item.get("location") or {}
+                city = str(loc_obj.get("city") or "").strip()
+                region = str(loc_obj.get("region") or "").strip()
+                country = str(loc_obj.get("country") or "").strip()
+                full_loc = str(loc_obj.get("fullLocation") or "").strip()
+                loc_text = full_loc or ", ".join(p for p in (city, region, country) if p)
+                if country.lower() == "in" or is_india_location(loc_text):
+                    matched.append(item)
+                    if len(matched) >= limit:
+                        break
+            offset += len(content)
+            if offset >= total_found or len(content) < page_size:
+                break
+            if not use_country_filter and offset >= 500:
+                break
+        return matched, scanned
+
+    matched_items, total_global = await _scan(use_country_filter=True)
+    if not matched_items:
+        matched_items, total_global_all = await _scan(use_country_filter=False)
+        total_global = max(total_global, total_global_all)
+
+    async def _enrich_detail(item: dict[str, Any]) -> RawJobPosting | None:
+        title = str(item.get("name") or "").strip()
+        ext_id = str(item.get("id") or "").strip()
+        if not title or not ext_id:
+            return None
+
+        detail_url = f"{base_url}/{ext_id}"
+        description = ""
+        apply_url = f"https://jobs.smartrecruiters.com/{ats_slug}/{ext_id}"
+
+        async with sem:
+            try:
+                detail_resp = await request_with_retry(
+                    client,
+                    "GET",
+                    detail_url,
+                    headers=DEFAULT_HEADERS,
+                    max_retries=0,
+                    timeout=_HTTP_TIMEOUT,
+                )
+                data = detail_resp.json() or {}
+                sections = (data.get("jobAd") or {}).get("sections") or {}
+                parts = [
+                    strip_html((sections.get(key) or {}).get("text"))
+                    for key in ("jobDescription", "qualifications", "additionalInformation")
+                    if isinstance(sections.get(key), dict)
+                ]
+                description = "\n\n".join(p for p in parts if p).strip()
+                posting_url = str(data.get("postingUrl") or data.get("applyUrl") or "").strip()
+                if posting_url.startswith("http"):
+                    apply_url = posting_url
+            except Exception:
+                description = ""
+
+        loc_obj = item.get("location") or {}
+        city = str(loc_obj.get("city") or "").strip()
+        region = str(loc_obj.get("region") or "").strip()
+        country = str(loc_obj.get("country") or "").strip()
+        full_loc = str(loc_obj.get("fullLocation") or "").strip()
+        loc_text = full_loc or ", ".join(p for p in (city, region, country) if p)
+        locs = normalize_india_locations([loc_text] if loc_text else [], filter_to_india=True)
+        workplace = normalize_workplace_type(
+            "remote" if loc_obj.get("remote") else None,
+            loc_text,
+            title,
+            description[:400],
+        )
+        posted_at = parse_date_to_iso(item.get("releasedDate"))
+
+        return RawJobPosting(
+            external_job_id=ext_id,
+            company_name=company.name,
+            title=title,
+            description=description[:12000] if description else None,
+            locations=locs or ["India"],
+            workplace_type=workplace,
+            apply_url=apply_url,
+            posted_at=posted_at,
+            raw_metadata={"raw_location": loc_text},
+        )
+
+    results = await asyncio.gather(*(_enrich_detail(item) for item in matched_items))
+    postings = [r for r in results if r is not None]
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=total_global,
+        india_matched=len(postings),
+        endpoint_url=base_url,
+    )
+
+
+async def _fetch_ashby_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+) -> AdapterFetchOutcome:
+    url = f"https://api.ashbyhq.com/posting-api/job-board/{ats_slug}?includeCompensation=false"
+    resp = await request_with_retry(
+        client, "GET", url, headers=DEFAULT_HEADERS, max_retries=1, timeout=_HTTP_TIMEOUT
+    )
+    payload = resp.json() or {}
+    raw_jobs = payload.get("jobs") or []
+    total_global = len(raw_jobs)
+
+    postings: list[RawJobPosting] = []
+    for item in raw_jobs:
+        if item.get("isListed") is False:
+            continue
+        title = str(item.get("title") or "").strip()
+        ext_id = str(item.get("id") or item.get("jobUrl") or "").strip()
+        if not title or not ext_id:
+            continue
+
+        primary_loc = str(item.get("location") or "").strip()
+        secondary_locs = [
+            str(loc.get("location") or "").strip()
+            for loc in (item.get("secondaryLocations") or [])
+            if isinstance(loc, dict)
+        ]
+        candidate_locs = [loc for loc in [primary_loc, *secondary_locs] if loc]
+        is_remote = bool(item.get("isRemote"))
+        if is_remote and not candidate_locs:
+            candidate_locs = ["Remote"]
+
+        if not any(is_india_location(loc) for loc in candidate_locs):
+            continue
+
+        desc = str(
+            item.get("descriptionPlain") or strip_html(item.get("descriptionHtml")) or ""
+        ).strip()
+        dept = str(item.get("department") or item.get("team") or "").strip()
+        full_desc = f"{dept}\n\n{desc}".strip() if dept and desc else (desc or dept or None)
+        locs = normalize_india_locations(candidate_locs, filter_to_india=True)
+        workplace = normalize_workplace_type(
+            "remote" if is_remote else str(item.get("workplaceType") or ""),
+            primary_loc,
+            title,
+        )
+        apply_url = str(item.get("jobUrl") or item.get("applyUrl") or company.career_portal_url or url).strip()
+        posted_at = parse_date_to_iso(item.get("publishedAt") or item.get("updatedAt"))
+
+        postings.append(
+            RawJobPosting(
+                external_job_id=ext_id,
+                company_name=company.name,
+                title=title,
+                description=full_desc[:12000] if full_desc else None,
+                locations=locs or ["India"],
+                workplace_type=workplace,
+                apply_url=apply_url,
+                posted_at=posted_at,
+                raw_metadata={"department": dept},
+            )
+        )
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=total_global,
+        india_matched=len(postings),
+        endpoint_url=url,
+    )
+
+
+async def _fetch_workday_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+    sem: asyncio.Semaphore,
+    *,
+    limit: int = 200,
+) -> AdapterFetchOutcome:
+    host, tenant, site = _parse_workday_coordinates(ats_slug, company.career_portal_url)
+    api_url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
+    headers = {
+        **DEFAULT_HEADERS,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Origin": f"https://{host}",
+        "Referer": f"https://{host}/en-US/{site}",
+    }
+
+    matched_items: list[dict[str, Any]] = []
+    offset = 0
+    page_size = 20
+    total_available: int | None = None
+    total_scanned = 0
+
+    while len(matched_items) < limit:
+        if offset > 0:
+            await asyncio.sleep(random.uniform(0.15, 0.35))
+        payload = {
+            "appliedFacets": {},
+            "limit": page_size,
+            "offset": offset,
+            "searchText": "India",
+        }
+        resp = await request_with_retry(
+            client,
+            "POST",
+            api_url,
+            headers=headers,
+            json=payload,
+            max_retries=1,
+            timeout=_HTTP_TIMEOUT,
+        )
+        data = resp.json() or {}
+        if total_available is None and data.get("total") is not None:
+            total_available = int(data["total"])
+        postings_batch = data.get("jobPostings") or []
+        total_scanned += len(postings_batch)
+        if not postings_batch:
+            break
+
+        for item in postings_batch:
+            raw_loc = str(item.get("locationsText") or "").strip()
+            if raw_loc and "locations" not in raw_loc.lower() and not is_india_location(raw_loc):
+                continue
+            matched_items.append(item)
+            if len(matched_items) >= limit:
+                break
+
+        offset += len(postings_batch)
+        if (total_available is not None and offset >= total_available) or len(postings_batch) < page_size:
+            break
+
+    async def _enrich_workday_item(item: dict[str, Any]) -> RawJobPosting | None:
+        title = str(item.get("title") or "").strip()
+        ext_path = str(item.get("externalPath") or "").strip()
+        if not title or not ext_path:
+            return None
+
+        bullet_fields = [str(b).strip() for b in (item.get("bulletFields") or []) if b]
+        ext_id = bullet_fields[0] if bullet_fields else ext_path.rsplit("/", 1)[-1]
+        raw_loc = str(item.get("locationsText") or "").strip()
+        apply_url = f"https://{host}/en-US/{site}{ext_path}"
+        description = " | ".join(bullet_fields) if bullet_fields else ""
+        detail_locs = [raw_loc] if raw_loc else []
+
+        async with sem:
+            try:
+                detail_url = f"https://{host}/wday/cxs/{tenant}/{site}{ext_path}"
+                detail_resp = await request_with_retry(
+                    client,
+                    "GET",
+                    detail_url,
+                    headers=headers,
+                    max_retries=0,
+                    timeout=_HTTP_TIMEOUT,
+                )
+                detail_data = detail_resp.json() or {}
+                info = detail_data.get("jobPostingInfo") or {}
+                desc_html = info.get("jobDescription") or ""
+                if desc_html:
+                    description = strip_html(desc_html)
+                ext_url = str(info.get("externalUrl") or "").strip()
+                if ext_url.startswith("http"):
+                    apply_url = ext_url
+                loc_detail = str(info.get("location") or "").strip()
+                additional_locs = [
+                    str(x).strip()
+                    for x in (info.get("additionalLocations") or [])
+                    if isinstance(x, str) and x.strip()
+                ]
+                combined_locs = [l for l in [loc_detail, *additional_locs, raw_loc] if l]
+                if combined_locs:
+                    detail_locs = combined_locs
+            except Exception:
+                pass
+
+        if detail_locs and not any(is_india_location(loc) for loc in detail_locs):
+            return None
+
+        locs = normalize_india_locations(detail_locs, filter_to_india=True)
+        workplace = normalize_workplace_type(
+            item.get("remoteType"), title, raw_loc, description[:400]
+        )
+        posted_at = parse_date_to_iso(item.get("postedOn"))
+
+        return RawJobPosting(
+            external_job_id=ext_id,
+            company_name=company.name,
+            title=title,
+            description=description[:12000] if description else None,
+            locations=locs or ["India"],
+            workplace_type=workplace,
+            apply_url=apply_url,
+            posted_at=posted_at,
+            raw_metadata={"raw_location": raw_loc},
+        )
+
+    results = await asyncio.gather(*(_enrich_workday_item(item) for item in matched_items))
+    postings = [r for r in results if r is not None]
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=total_available if total_available is not None else total_scanned,
+        india_matched=len(postings),
+        endpoint_url=api_url,
+    )
+
+
+async def _fetch_amazon_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    *,
+    limit: int = 300,
+) -> AdapterFetchOutcome:
+    search_url = "https://www.amazon.jobs/en/search.json"
+    postings: list[RawJobPosting] = []
+    seen_ids: set[str] = set()
+    offset = 0
+    page_size = min(100, max(1, limit))
+    total_hits = 0
+
+    while len(postings) < limit:
+        resp = await request_with_retry(
+            client,
+            "GET",
+            search_url,
+            params={
+                "country": "IND",
+                "result_limit": page_size,
+                "offset": offset,
+                "sort": "recent",
+            },
+            headers=DEFAULT_HEADERS,
+            max_retries=1,
+            timeout=_HTTP_TIMEOUT,
+        )
+        payload = resp.json() or {}
+        raw_jobs = payload.get("jobs") or []
+        if isinstance(payload.get("hits"), int):
+            total_hits = int(payload["hits"])
+        elif offset == 0:
+            total_hits = len(raw_jobs)
+        if not raw_jobs:
+            break
+
+        for raw in raw_jobs:
+            ext_id = str(raw.get("id_icims") or raw.get("id") or "").strip()
+            title = str(raw.get("title") or "").strip()
+            if not ext_id or not title or ext_id in seen_ids:
+                continue
+            seen_ids.add(ext_id)
+
+            raw_locations: list[str] = []
+            workplace_hint: str | None = None
+            for loc_entry in raw.get("locations") or []:
+                if isinstance(loc_entry, str) and loc_entry.strip().startswith("{"):
+                    try:
+                        loc_obj = json.loads(loc_entry)
+                        if str(loc_obj.get("type", "")).upper() == "VIRTUAL":
+                            workplace_hint = "remote"
+                        norm_loc = loc_obj.get("normalizedLocation") or loc_obj.get("location")
+                        if norm_loc:
+                            raw_locations.append(str(norm_loc))
+                    except json.JSONDecodeError:
+                        raw_locations.append(loc_entry)
+                elif isinstance(loc_entry, str):
+                    raw_locations.append(loc_entry)
+
+            if not raw_locations:
+                fallback_loc = raw.get("normalized_location") or raw.get("location")
+                if fallback_loc:
+                    raw_locations.append(str(fallback_loc))
+
+            if str(raw.get("city", "")).strip().lower() == "virtual":
+                workplace_hint = "remote"
+
+            locs = normalize_india_locations(raw_locations, filter_to_india=True)
+            basic_quals = strip_html(raw.get("basic_qualifications"))
+            pref_quals = strip_html(raw.get("preferred_qualifications"))
+            desc_body = strip_html(raw.get("description") or raw.get("description_short"))
+            full_desc = "\n\n".join(
+                part
+                for part in (
+                    desc_body,
+                    f"Basic Qualifications\n{basic_quals}" if basic_quals else "",
+                    f"Preferred Qualifications\n{pref_quals}" if pref_quals else "",
+                )
+                if part
+            ).strip()
+
+            job_path = str(raw.get("job_path") or f"/en/jobs/{ext_id}")
+            apply_url = (
+                job_path
+                if job_path.startswith("http")
+                else f"https://www.amazon.jobs{job_path}"
+            )
+            workplace = normalize_workplace_type(workplace_hint, title, desc_body[:400])
+            posted_at = parse_date_to_iso(raw.get("posted_date"))
+
+            postings.append(
+                RawJobPosting(
+                    external_job_id=ext_id,
+                    company_name=company.name,
+                    title=title,
+                    description=full_desc[:12000] if full_desc else None,
+                    locations=locs or ["India"],
+                    workplace_type=workplace,
+                    apply_url=apply_url,
+                    posted_at=posted_at,
+                    raw_metadata={"basic_qualifications": basic_quals},
+                )
+            )
+            if len(postings) >= limit:
+                break
+
+        offset += len(raw_jobs)
+        if len(raw_jobs) < page_size:
+            break
+        if total_hits and offset >= total_hits:
+            break
+
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=total_hits or len(postings),
+        india_matched=len(postings),
+        endpoint_url=f"{search_url}?country=IND&result_limit=100",
+    )
+
+
+async def _fetch_zwayam_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+    *,
+    limit: int = 250,
+) -> AdapterFetchOutcome:
+    """Fetch India openings from a company's public Zwayam careers API.
+
+    Expects `ats_slug` in `<company_id_b64>|<careers_domain>` format, e.g.
+    `MTYzNDQ=|careers.persistent.com`.
+    """
+    from app.services.job_description_hydrator import clean_html_preserving_formatting
+
+    if "|" in ats_slug:
+        company_id_b64, domain = [p.strip() for p in ats_slug.split("|", 1)]
+    else:
+        company_id_b64 = ats_slug.strip()
+        domain = urlparse(company.career_portal_url or "").netloc.strip()
+    if not company_id_b64 or not domain:
+        raise ValueError(f"Invalid Zwayam ats_slug '{ats_slug}'. Expected '<company_id_b64>|<domain>'.")
+
+    headers = {
+        **DEFAULT_HEADERS,
+        "Accept": "application/json",
+        "Origin": f"https://{domain}",
+        "Referer": f"https://{domain}/",
+    }
+    postings: list[RawJobPosting] = []
+    seen_ids: set[str] = set()
+    offset = 0
+    total_global: int | None = None
+    max_pages = max(1, (limit + 8) // 9)
+
+    for _ in range(max_pages):
+        filter_cri = {
+            "paginationStartNo": offset,
+            "selectedCall": "facet",
+            "sortCriteria": {"name": "modifiedDate", "isAscending": False},
+            "anyOfTheseWords": "",
+            "facetSelectionString": {"Location": ["India"]},
+        }
+        form = {
+            "filterCri": (None, json.dumps(filter_cri)),
+            "domain": (None, domain),
+            "companyId": (None, company_id_b64),
+        }
+        resp = await request_with_retry(
+            client,
+            "POST",
+            "https://public.zwayam.com/jobs/search",
+            headers=headers,
+            files=form,
+            max_retries=1,
+            timeout=_HTTP_TIMEOUT,
+        )
+        inner = (resp.json() or {}).get("data") or {}
+        if total_global is None and inner.get("totalCount") is not None:
+            total_global = int(inner["totalCount"])
+        batch = inner.get("data") or []
+        if not batch:
+            break
+
+        for entry in batch:
+            src = entry.get("_source") or {}
+            title = str(src.get("jobTitle") or "").strip()
+            ext_id = str(src.get("jobCode") or src.get("id") or "").strip()
+            if not title or not ext_id or ext_id in seen_ids:
+                continue
+            seen_ids.add(ext_id)
+
+            raw_loc = str(src.get("location") or "India").strip() or "India"
+            min_e = str(src.get("minYrsOfExperience") or "").strip()
+            max_e = str(src.get("maxYrsOfExperience") or "").strip()
+            raw_exp = None
+            if min_e and max_e:
+                raw_exp = f"{min_e}-{max_e} yrs"
+            elif min_e:
+                raw_exp = f"{min_e}+ yrs"
+
+            raw_desc = (
+                src.get("mediumDescription")
+                or src.get("shortDescription")
+                or src.get("mediumDescriptionWithoutHtml")
+                or ""
+            )
+            desc_clean = clean_html_preserving_formatting(str(raw_desc))
+
+            skills_hint: list[str] = []
+            for key in ("mandatorySkills", "desiredSkillList"):
+                vals = src.get(key)
+                if isinstance(vals, list):
+                    for s in vals:
+                        s_str = str(s).strip()
+                        if s_str and s_str not in skills_hint:
+                            skills_hint.append(s_str)
+
+            job_url_slug = str(src.get("jobUrl") or "").strip()
+            apply_url = (
+                f"https://{domain}/jobview/{job_url_slug}"
+                if job_url_slug
+                else f"https://{domain}/"
+            )
+            posted_at = parse_date_to_iso(src.get("modifiedDate") or src.get("createdDate"))
+            work_mode = str(src.get("workMode") or "").strip() or None
+            from app.fetchers.utils import normalize_workplace_type
+
+            postings.append(
+                RawJobPosting(
+                    external_job_id=ext_id,
+                    company_name=company.name,
+                    title=title,
+                    description=desc_clean[:12000] if desc_clean else None,
+                    locations=[raw_loc],
+                    workplace_type=normalize_workplace_type(work_mode, title, raw_loc, desc_clean[:400]),
+                    raw_experience_text=raw_exp,
+                    skills_hint=skills_hint[:10],
+                    apply_url=apply_url,
+                    posted_at=posted_at,
+                )
+            )
+            if len(postings) >= limit:
+                break
+
+        offset += len(batch)
+        if len(postings) >= limit or not inner.get("hasMoreData"):
+            break
+
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=total_global if total_global is not None else len(postings),
+        india_matched=len(postings),
+        endpoint_url="https://public.zwayam.com/jobs/search",
+    )
+
+
+async def _fetch_company_postings(
+    company: Company,
+    *,
+    client: httpx.AsyncClient,
+    limit: int = 500,
+) -> tuple[str, str | None, AdapterFetchOutcome]:
+    ats_type = (company.ats_type or "").strip().lower()
+    ats_slug = (company.ats_slug or "").strip()
+
+    if not ats_type or ats_type == "ai_scout":
+        detected_type, detected_slug = detect_ats_from_url(company.career_portal_url or "")
+        if detected_type != "manual":
+            ats_type = detected_type
+            ats_slug = ats_slug or detected_slug
+        else:
+            ats_type = ats_type or "manual"
+
+    if ats_type == "manual":
+        return (
+            "manual",
+            ats_slug or None,
+            AdapterFetchOutcome(
+                postings=[],
+                total_global=0,
+                india_matched=0,
+                endpoint_url=company.career_portal_url or "",
+            ),
+        )
+
+    if ats_type != "amazon" and not ats_slug:
+        raise ValueError(
+            f"Missing ats_slug for {company.name} ({ats_type}). Verify ats_slug or provide a direct ATS URL."
+        )
+
+    sem = asyncio.Semaphore(_DEFAULT_CONCURRENCY)
+    if ats_type == "greenhouse":
+        outcome = await _fetch_greenhouse_jobs(client, company, ats_slug)
+    elif ats_type == "lever":
+        outcome = await _fetch_lever_jobs(client, company, ats_slug)
+    elif ats_type == "smartrecruiters":
+        outcome = await _fetch_smartrecruiters_jobs(client, company, ats_slug, sem, limit=limit)
+    elif ats_type == "ashby":
+        outcome = await _fetch_ashby_jobs(client, company, ats_slug)
+    elif ats_type == "workday":
+        outcome = await _fetch_workday_jobs(client, company, ats_slug, sem, limit=min(limit, 200))
+    elif ats_type == "amazon":
+        outcome = await _fetch_amazon_jobs(client, company, limit=min(limit, 300))
+    elif ats_type == "zwayam":
+        outcome = await _fetch_zwayam_jobs(client, company, ats_slug, limit=min(limit, 250))
+    elif ats_type == "atlassian":
+        from app.config.companies_registry import COMPANIES_BY_SLUG
+        from app.fetchers.ats.atlassian import AtlassianATSAdapter
+
+        adapter = AtlassianATSAdapter(COMPANIES_BY_SLUG[company.slug])
+        postings, india_total = await adapter.fetch_jobs(client, limit=min(limit, 250))
+        outcome = AdapterFetchOutcome(
+            postings=postings,
+            total_global=getattr(adapter, "_last_portal_fetched_count", len(postings)),
+            india_matched=india_total if india_total is not None else len(postings),
+            endpoint_url="https://wac-management-service--comp-prd.us-east-1.prod.public.atl-paas.net/release/en/company/careers/all-jobs/composition.json",
+        )
+    else:
+        raise ValueError(f"Unsupported ATS type '{ats_type}' for config-driven sync.")
+
+    return ats_type, ats_slug or None, outcome
+
+
+async def sync_company_jobs(
+    company: Company,
+    db: AsyncSession,
+    *,
+    client: httpx.AsyncClient | None = None,
+    limit: int = 500,
+) -> CompanySyncResult:
+    """Fetch India jobs via public ATS adapter, persist diagnostics, normalize (`X+ yrs`), and upsert."""
+    owns_client = client is None
+    active_client = client or httpx.AsyncClient(timeout=_HTTP_TIMEOUT, follow_redirects=True)
+    now = datetime.now(timezone.utc)
+
+    try:
+        resolved_type, resolved_slug, outcome = await _fetch_company_postings(
+            company, client=active_client, limit=limit
+        )
+    except Exception as exc:
+        diag_message = format_ats_http_error(exc, company.career_portal_url or "")
+        company.last_synced_at = now
+        company.last_sync_status = "error"
+        company.last_sync_message = diag_message
+        await db.commit()
+        await db.refresh(company)
+        raise RuntimeError(diag_message) from exc
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+    today_ist = now.astimezone(IST_ZONE).date()
+
+    if resolved_type and not company.ats_type:
+        company.ats_type = resolved_type[:30]
+    if resolved_slug and not company.ats_slug:
+        company.ats_slug = resolved_slug[:255]
+
+    if resolved_type == "manual":
+        diag_msg = "Manual company configuration (no automated ATS feed configured)."
+        company.last_synced_at = now
+        company.last_sync_status = "partial"
+        company.last_sync_message = diag_msg
+        await db.commit()
+        await db.refresh(company)
+        return CompanySyncResult(
+            company=company,
+            ats_type="manual",
+            ats_slug=company.ats_slug,
+            jobs_fetched=0,
+            total_global=0,
+            india_matched=0,
+            date_kept=0,
+            jobs_added=0,
+            jobs_updated=0,
+            jobs_closed=0,
+            active_jobs_count=int(company.active_jobs_count or 0),
+            last_synced_at=now,
+            last_sync_status="partial",
+            last_sync_message=diag_msg,
+        )
+
+    existing_rows = (
+        await db.execute(
+            select(Job.id, Job.external_job_id, Job.is_active).where(
+                Job.company_id == company.id,
+                Job.source_type == "synced_portal",
+            )
+        )
+    ).all()
+    existing_by_ext: dict[str, tuple[Any, bool]] = {
+        ext_id: (jid, bool(is_act)) for jid, ext_id, is_act in existing_rows
+    }
+
+    rows_to_upsert: list[dict[str, Any]] = []
+    live_active_ext_ids: list[str] = []
+    jobs_added = 0
+    jobs_updated = 0
+    seen_batch_ids: set[str] = set()
+
+    for raw_job in outcome.postings:
+        if raw_job.external_job_id in seen_batch_ids:
+            continue
+        seen_batch_ids.add(raw_job.external_job_id)
+
+        normalized = normalize_raw_job(raw_job)
+        exp_parsed = extract_experience_range(
+            title=raw_job.title,
+            description=raw_job.description,
+            raw_metadata=raw_job.raw_metadata or raw_job.raw_experience_text,
+        )
+        exp_min = exp_parsed.min_experience_years
+        exp_max = exp_parsed.max_experience_years
+        exp_label = exp_parsed.experience_label
+
+        # Keep live ATS postings when posted_at is missing, null, or unparseable;
+        # only drop when explicitly parsed and strictly older than 60 days.
+        posted_dt = parse_posted_at(normalized.posted_at)
+        is_fresh = not is_stale_posting(posted_dt, now)
+        if normalized.is_walkin and normalized.walkin_date is not None and normalized.walkin_date < today_ist:
+            is_fresh = False
+
+        existed = normalized.external_job_id in existing_by_ext
+        if not existed:
+            if not is_fresh:
+                continue
+            jobs_added += 1
+        else:
+            jobs_updated += 1
+
+        if is_fresh:
+            live_active_ext_ids.append(normalized.external_job_id)
+
+        rows_to_upsert.append(
+            {
+                "company_id": company.id,
+                "external_job_id": normalized.external_job_id,
+                "title": normalized.title,
+                "description": normalized.description,
+                "normalized_role": normalized.normalized_role,
+                "seniority_level": normalized.seniority_level,
+                "locations": normalized.city_names or normalized.locations or ["India"],
+                "workplace_type": normalized.workplace_type,
+                "experience_min_years": exp_min,
+                "experience_max_years": exp_max,
+                "experience_label": exp_label,
+                "skills": normalized.skills,
+                "apply_url": normalized.apply_url,
+                "content_hash": normalized.content_hash,
+                "posted_at": posted_dt,
+                "first_seen_at": now,
+                "last_seen_at": now,
+                "is_active": is_fresh,
+                "source_type": "synced_portal",
+                "is_walkin": normalized.is_walkin,
+                "walkin_date": normalized.walkin_date,
+                "walkin_time_slot": normalized.walkin_time_slot,
+                "walkin_venue": normalized.walkin_venue,
+                "walkin_city": normalized.walkin_city,
+                "walkin_documents_required": normalized.walkin_documents_required,
+                "walkin_poc_details": normalized.walkin_poc_details,
+                "walkin_category": normalized.walkin_category,
+                "source_post_url": normalized.source_post_url,
+            }
+        )
+
+    for idx in range(0, len(rows_to_upsert), 500):
+        chunk = rows_to_upsert[idx : idx + 500]
+        insert_stmt = pg_insert(Job).values(chunk)
+        upsert_stmt = insert_stmt.on_conflict_do_update(
+            constraint="uq_jobs_company_external_id",
+            set_={
+                "title": insert_stmt.excluded.title,
+                "description": func.coalesce(
+                    insert_stmt.excluded.description, Job.description
+                ),
+                "normalized_role": insert_stmt.excluded.normalized_role,
+                "seniority_level": insert_stmt.excluded.seniority_level,
+                "locations": insert_stmt.excluded.locations,
+                "workplace_type": insert_stmt.excluded.workplace_type,
+                "experience_min_years": insert_stmt.excluded.experience_min_years,
+                "experience_max_years": None,
+                "experience_label": insert_stmt.excluded.experience_label,
+                "skills": insert_stmt.excluded.skills,
+                "apply_url": insert_stmt.excluded.apply_url,
+                "content_hash": insert_stmt.excluded.content_hash,
+                "posted_at": func.coalesce(insert_stmt.excluded.posted_at, Job.posted_at),
+                "last_seen_at": now,
+                "is_active": insert_stmt.excluded.is_active,
+                "source_type": "synced_portal",
+            },
+        )
+        await db.execute(upsert_stmt)
+
+    live_set = set(live_active_ext_ids)
+    ids_to_close = [
+        jid
+        for ext_id, (jid, was_active) in existing_by_ext.items()
+        if was_active and ext_id not in live_set
+    ]
+    jobs_closed = 0
+    if ids_to_close:
+        await db.execute(
+            update(Job).where(Job.id.in_(ids_to_close)).values(is_active=False)
+        )
+        jobs_closed = len(ids_to_close)
+        await refund_open_requests_for_closed_jobs(db, ids_to_close, commit=False)
+
+    active_count = int(
+        (
+            await db.execute(
+                select(func.count(Job.id)).where(
+                    Job.company_id == company.id,
+                    Job.is_active.is_(True),
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+
+    date_kept = len(live_active_ext_ids)
+    if date_kept > 0:
+        sync_status = "success"
+        sync_message = (
+            f"Fetched {outcome.total_global} jobs; "
+            f"{outcome.india_matched} matched India; "
+            f"{date_kept} kept after date filter"
+        )
+    else:
+        sync_status = "partial"
+        sync_message = (
+            f"No active India openings — Fetched {outcome.total_global} jobs; "
+            f"{outcome.india_matched} matched India; "
+            f"{date_kept} kept after date filter"
+        )
+
+    company.active_jobs_count = active_count
+    company.last_synced_at = now
+    company.last_sync_status = sync_status
+    company.last_sync_message = sync_message
+    await db.commit()
+    await db.refresh(company)
+
+    return CompanySyncResult(
+        company=company,
+        ats_type=resolved_type,
+        ats_slug=company.ats_slug,
+        jobs_fetched=date_kept,
+        total_global=outcome.total_global,
+        india_matched=outcome.india_matched,
+        date_kept=date_kept,
+        jobs_added=jobs_added,
+        jobs_updated=jobs_updated,
+        jobs_closed=jobs_closed,
+        active_jobs_count=active_count,
+        last_synced_at=now,
+        last_sync_status=sync_status,
+        last_sync_message=sync_message,
+    )
