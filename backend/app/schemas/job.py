@@ -103,6 +103,7 @@ class CompanyTelemetry(BaseModel):
     total_available: int | None = None
     latency_ms: int = 0
     error_message: str | None = None
+    diagnostic_code: str | None = None
 
 
 class SyncSummary(BaseModel):

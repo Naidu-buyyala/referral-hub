@@ -14,8 +14,8 @@ from app.fetchers.utils import (
     normalize_workplace_type,
     parse_date_to_iso,
     request_with_retry,
-    strip_html,
 )
+from app.services.job_description_hydrator import clean_html_preserving_formatting
 from app.schemas.job import RawJobPosting
 
 
@@ -55,11 +55,11 @@ class SmartRecruitersATSAdapter(BaseJobFetcher):
                 data = resp.json()
                 sections = (data.get("jobAd") or {}).get("sections") or {}
                 parts = [
-                    strip_html((sections.get(key) or {}).get("text"))
+                    clean_html_preserving_formatting((sections.get(key) or {}).get("text"))
                     for key in ("jobDescription", "qualifications", "additionalInformation")
                     if isinstance(sections.get(key), dict)
                 ]
-                return "\n".join(p for p in parts if p)[:6000]
+                return "\n".join(p for p in parts if p)[:12000]
             except Exception:
                 return ""
 
@@ -198,7 +198,7 @@ class SmartRecruitersATSAdapter(BaseJobFetcher):
                     external_job_id=ext_id,
                     company_name=self.company_name,
                     title=title,
-                    description=description[:6000] if description else None,
+                    description=description[:12000] if description else None,
                     locations=locs or ["India"],
                     workplace_type=workplace,
                     apply_url=apply_url,

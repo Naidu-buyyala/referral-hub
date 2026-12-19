@@ -16,6 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezone import IST_ZONE
 from app.db.models import Company, Job
+from app.config.companies_registry import COMPANIES_BY_SLUG, CompanyConfig
+from app.fetchers.diagnostics import (
+    classify_diagnostic_code,
+    host_throttle,
+    is_host_cooling_down,
+    mark_host_rate_limited,
+)
 from app.fetchers.experience_parser import extract_experience_range
 from app.fetchers.location_filter import is_india_location
 from app.fetchers.utils import (
@@ -35,7 +42,7 @@ from app.services.job_ingestion_service import (
 from app.services.sla_service import refund_open_requests_for_closed_jobs
 
 ATS_SUPPORTED_TYPES = frozenset(
-    {"greenhouse", "lever", "smartrecruiters", "ashby", "workday", "amazon", "zwayam", "atlassian", "manual"}
+    {"greenhouse", "lever", "smartrecruiters", "ashby", "workable", "workday", "amazon", "zwayam", "zohorecruit", "recruitee", "rippling", "bamboohr", "successfactors", "manatal", "gem", "recruiterbox", "pinpoint", "teamtailor", "personio", "atlassian", "manual"}
 )
 
 _LOCALE_SEGMENT_RE = re.compile(r"^[a-z]{2}(?:-[A-Za-z]{2})?$")
@@ -71,21 +78,24 @@ class CompanySyncResult:
 
 
 def format_ats_http_error(exc: BaseException, fallback_url: str = "") -> str:
-    """Produce a real diagnostic message for HTTP and timeout failures."""
+    """Produce a real diagnostic message with canonical code for HTTP, TLS/DNS, and timeout failures."""
+    code_tag = classify_diagnostic_code(exc)
     if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
-        return "Timeout after 10s"
+        return f"Timeout after 10s [{code_tag}]"
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         url_str = str(exc.request.url) if exc.request else (fallback_url or "portal")
         if code == 404:
-            return f"HTTP 404 from {url_str} — verify ats_slug"
+            return f"HTTP 404 from {url_str} — verify ats_slug [{code_tag}]"
         if code == 403:
-            return f"HTTP 403 from {url_str} — blocked by portal"
-        return f"HTTP {code} from {url_str}"
+            return f"HTTP 403 from {url_str} — blocked by portal [{code_tag}]"
+        if code == 429:
+            return f"HTTP 429 from {url_str} — rate limited [{code_tag}]"
+        return f"HTTP {code} from {url_str} [{code_tag}]"
     if isinstance(exc, httpx.RequestError):
         url_str = str(exc.request.url) if getattr(exc, "request", None) else (fallback_url or "portal")
-        return f"Connection error for {url_str}: {str(exc)[:140]}"
-    return f"{type(exc).__name__}: {str(exc)[:220]}"
+        return f"Connection error for {url_str}: {str(exc)[:140]} [{code_tag}]"
+    return f"{type(exc).__name__}: {str(exc)[:220]} [{code_tag}]"
 
 
 def _clean_slug_segment(value: str | None) -> str:
@@ -546,6 +556,11 @@ async def _fetch_workday_jobs(
     limit: int = 200,
 ) -> AdapterFetchOutcome:
     host, tenant, site = _parse_workday_coordinates(ats_slug, company.career_portal_url)
+    cooling, remaining = is_host_cooling_down(host)
+    if cooling:
+        raise RuntimeError(
+            f"HTTP 429 cooldown active for {host} ({remaining}s remaining) [rate_limited_429]"
+        )
     api_url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
     headers = {
         **DEFAULT_HEADERS,
@@ -561,43 +576,54 @@ async def _fetch_workday_jobs(
     total_available: int | None = None
     total_scanned = 0
 
-    while len(matched_items) < limit:
-        if offset > 0:
-            await asyncio.sleep(random.uniform(0.15, 0.35))
-        payload = {
-            "appliedFacets": {},
-            "limit": page_size,
-            "offset": offset,
-            "searchText": "India",
-        }
-        resp = await request_with_retry(
-            client,
-            "POST",
-            api_url,
-            headers=headers,
-            json=payload,
-            max_retries=1,
-            timeout=_HTTP_TIMEOUT,
-        )
-        data = resp.json() or {}
-        if total_available is None and data.get("total") is not None:
-            total_available = int(data["total"])
-        postings_batch = data.get("jobPostings") or []
-        total_scanned += len(postings_batch)
-        if not postings_batch:
-            break
-
-        for item in postings_batch:
-            raw_loc = str(item.get("locationsText") or "").strip()
-            if raw_loc and "locations" not in raw_loc.lower() and not is_india_location(raw_loc):
-                continue
-            matched_items.append(item)
-            if len(matched_items) >= limit:
+    async with host_throttle(host, max_concurrent=1):
+        while len(matched_items) < limit:
+            if offset > 0:
+                await asyncio.sleep(random.uniform(0.6, 1.4))
+            payload = {
+                "appliedFacets": {},
+                "limit": page_size,
+                "offset": offset,
+                "searchText": "India",
+            }
+            try:
+                resp = await request_with_retry(
+                    client,
+                    "POST",
+                    api_url,
+                    headers=headers,
+                    json=payload,
+                    max_retries=1,
+                    timeout=_HTTP_TIMEOUT,
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 429:
+                    mark_host_rate_limited(
+                        host,
+                        retry_after_header=exc.response.headers.get("retry-after"),
+                    )
+                    if matched_items:
+                        break
+                raise
+            data = resp.json() or {}
+            if total_available is None and data.get("total") is not None:
+                total_available = int(data["total"])
+            postings_batch = data.get("jobPostings") or []
+            total_scanned += len(postings_batch)
+            if not postings_batch:
                 break
 
-        offset += len(postings_batch)
-        if (total_available is not None and offset >= total_available) or len(postings_batch) < page_size:
-            break
+            for item in postings_batch:
+                raw_loc = str(item.get("locationsText") or "").strip()
+                if raw_loc and "locations" not in raw_loc.lower() and not is_india_location(raw_loc):
+                    continue
+                matched_items.append(item)
+                if len(matched_items) >= limit:
+                    break
+
+            offset += len(postings_batch)
+            if (total_available is not None and offset >= total_available) or len(postings_batch) < page_size:
+                break
 
     async def _enrich_workday_item(item: dict[str, Any]) -> RawJobPosting | None:
         title = str(item.get("title") or "").strip()
@@ -965,43 +991,76 @@ async def _fetch_company_postings(
             f"Missing ats_slug for {company.name} ({ats_type}). Verify ats_slug or provide a direct ATS URL."
         )
 
+    # Unify on shared BaseJobFetcher adapters so orchestrator.py and ats_sync_service.py never drift
+    def _cfg_for(a_type: str, a_slug: str) -> CompanyConfig:
+        reg_cfg = COMPANIES_BY_SLUG.get(company.slug)
+        if reg_cfg is not None and (reg_cfg.ats_type or "").lower() == a_type and (reg_cfg.ats_board_token or "") == a_slug:
+            return reg_cfg
+        return CompanyConfig(
+            name=company.name,
+            slug=company.slug,
+            ats_type=a_type,  # type: ignore[arg-type]
+            ats_board_token=a_slug,
+            ats_provider=a_type,  # type: ignore[arg-type]
+            career_portal_url=company.career_portal_url or "",
+        )
+
     sem = asyncio.Semaphore(_DEFAULT_CONCURRENCY)
-    if ats_type == "greenhouse":
-        outcome = await _fetch_greenhouse_jobs(client, company, ats_slug)
-    elif ats_type == "lever":
-        outcome = await _fetch_lever_jobs(client, company, ats_slug)
-    elif ats_type == "smartrecruiters":
-        outcome = await _fetch_smartrecruiters_jobs(client, company, ats_slug, sem, limit=limit)
-    elif ats_type == "ashby":
-        outcome = await _fetch_ashby_jobs(client, company, ats_slug)
+    if ats_type in {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "zwayam", "zohorecruit", "recruitee", "rippling", "bamboohr", "successfactors", "manatal", "gem", "recruiterbox", "pinpoint", "teamtailor", "personio", "atlassian"}:
+        from app.fetchers.ats import (
+            AshbyATSAdapter,
+            AtlassianATSAdapter,
+            BambooHRATSAdapter,
+            GemATSAdapter,
+            GreenhouseATSAdapter,
+            LeverATSAdapter,
+            ManatalATSAdapter,
+            PersonioATSAdapter,
+            PinpointATSAdapter,
+            RecruiteeATSAdapter,
+            RecruiterboxATSAdapter,
+            RipplingATSAdapter,
+            SmartRecruitersATSAdapter,
+            SuccessFactorsATSAdapter,
+            TeamtailorATSAdapter,
+            WorkableATSAdapter,
+            ZohoRecruitATSAdapter,
+            ZwayamATSAdapter,
+        )
+
+        adapter_map = {
+            "greenhouse": (GreenhouseATSAdapter, f"https://boards-api.greenhouse.io/v1/boards/{ats_slug}/jobs?content=true"),
+            "lever": (LeverATSAdapter, f"https://api.lever.co/v0/postings/{ats_slug}?mode=json"),
+            "ashby": (AshbyATSAdapter, f"https://api.ashbyhq.com/posting-api/job-board/{ats_slug}"),
+            "smartrecruiters": (SmartRecruitersATSAdapter, f"https://api.smartrecruiters.com/v1/companies/{ats_slug}/postings"),
+            "workable": (WorkableATSAdapter, f"https://apply.workable.com/api/v1/widget/accounts/{ats_slug}?details=true"),
+            "zwayam": (ZwayamATSAdapter, "https://public.zwayam.com/jobs/search"),
+            "zohorecruit": (ZohoRecruitATSAdapter, f"https://{ats_slug.split('|', 1)[0]}/recruit/v2/public/Job_Openings"),
+            "recruitee": (RecruiteeATSAdapter, f"https://{ats_slug}.recruitee.com/api/offers/"),
+            "rippling": (RipplingATSAdapter, f"https://api.rippling.com/platform/api/ats/v1/board/{ats_slug}/jobs"),
+            "bamboohr": (BambooHRATSAdapter, f"https://{ats_slug}.bamboohr.com/careers/list"),
+            "successfactors": (SuccessFactorsATSAdapter, f"https://{ats_slug}/services/rss/job/"),
+            "manatal": (ManatalATSAdapter, f"https://api.manatal.com/open/v3/career-page/{ats_slug}/jobs/"),
+            "gem": (GemATSAdapter, f"https://api.gem.com/job_board/v0/{ats_slug}/job_posts/"),
+            "recruiterbox": (RecruiterboxATSAdapter, f"https://jsapi.recruiterbox.com/v1/openings?client_name={ats_slug}"),
+            "pinpoint": (PinpointATSAdapter, f"https://{ats_slug}.pinpointhq.com/postings.json"),
+            "teamtailor": (TeamtailorATSAdapter, f"https://{ats_slug}.teamtailor.com/jobs.rss"),
+            "personio": (PersonioATSAdapter, f"https://{ats_slug}.jobs.personio.com/xml"),
+            "atlassian": (AtlassianATSAdapter, "https://wac-management-service--comp-prd.us-east-1.prod.public.atl-paas.net/release/en/company/careers/all-jobs/composition.json"),
+        }
+        adapter_cls, endpoint = adapter_map[ats_type]
+        adapter = adapter_cls(_cfg_for(ats_type, ats_slug))
+        postings, india_total = await adapter.fetch_jobs(client, limit=min(limit, 250))
+        outcome = AdapterFetchOutcome(
+            postings=postings,
+            total_global=getattr(adapter, "_last_portal_fetched_count", len(postings)),
+            india_matched=india_total if india_total is not None else len(postings),
+            endpoint_url=endpoint,
+        )
     elif ats_type == "workday":
         outcome = await _fetch_workday_jobs(client, company, ats_slug, sem, limit=min(limit, 200))
     elif ats_type == "amazon":
         outcome = await _fetch_amazon_jobs(client, company, limit=min(limit, 300))
-    elif ats_type == "zwayam":
-        from app.config.companies_registry import COMPANIES_BY_SLUG
-        from app.fetchers.ats.zwayam import ZwayamATSAdapter
-
-        adapter = ZwayamATSAdapter(COMPANIES_BY_SLUG[company.slug])
-        postings, india_total = await adapter.fetch_jobs(client, limit=min(limit, 250))
-        outcome = AdapterFetchOutcome(
-            postings=postings,
-            total_global=getattr(adapter, "_last_portal_fetched_count", len(postings)),
-            india_matched=india_total if india_total is not None else len(postings),
-            endpoint_url="https://public.zwayam.com/jobs/search",
-        )
-    elif ats_type == "atlassian":
-        from app.config.companies_registry import COMPANIES_BY_SLUG
-        from app.fetchers.ats.atlassian import AtlassianATSAdapter
-
-        adapter = AtlassianATSAdapter(COMPANIES_BY_SLUG[company.slug])
-        postings, india_total = await adapter.fetch_jobs(client, limit=min(limit, 250))
-        outcome = AdapterFetchOutcome(
-            postings=postings,
-            total_global=getattr(adapter, "_last_portal_fetched_count", len(postings)),
-            india_matched=india_total if india_total is not None else len(postings),
-            endpoint_url="https://wac-management-service--comp-prd.us-east-1.prod.public.atl-paas.net/release/en/company/careers/all-jobs/composition.json",
-        )
     else:
         raise ValueError(f"Unsupported ATS type '{ats_type}' for config-driven sync.")
 
@@ -1166,7 +1225,7 @@ async def sync_company_jobs(
                 "locations": insert_stmt.excluded.locations,
                 "workplace_type": insert_stmt.excluded.workplace_type,
                 "experience_min_years": insert_stmt.excluded.experience_min_years,
-                "experience_max_years": None,
+                "experience_max_years": insert_stmt.excluded.experience_max_years,
                 "experience_label": insert_stmt.excluded.experience_label,
                 "skills": insert_stmt.excluded.skills,
                 "apply_url": insert_stmt.excluded.apply_url,

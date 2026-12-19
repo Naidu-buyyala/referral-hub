@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 import httpx
 
+from app.fetchers.diagnostics import classify_diagnostic_code, mark_host_rate_limited
 from app.schemas.job import CompanyTelemetry, NormalizedJob, RawJobPosting
 
 
@@ -85,6 +86,7 @@ class BaseJobFetcher(ABC):
                     f"{india_matched_count} matched India; "
                     f"{date_kept_count} kept after date filter"
                 )
+            diag_code = "success" if normalized_jobs else classify_diagnostic_code(diag_msg)
             return normalized_jobs, CompanyTelemetry(
                 company=self.company_name,
                 status=status,
@@ -94,9 +96,17 @@ class BaseJobFetcher(ABC):
                 total_available=total_available,
                 latency_ms=elapsed_ms,
                 error_message=None if normalized_jobs else diag_msg,
+                diagnostic_code=diag_code,
             )
         except Exception as exc:
             elapsed_ms = int((time.perf_counter() - started) * 1000)
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+                url_str = str(exc.request.url) if exc.request else ""
+                mark_host_rate_limited(
+                    url_str,
+                    retry_after_header=exc.response.headers.get("retry-after"),
+                )
+            diag_code = classify_diagnostic_code(exc)
             if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (403, 429):
                 ct = (exc.response.headers.get("content-type") or "").lower()
                 snippet = exc.response.text[:600].lower()
@@ -119,6 +129,7 @@ class BaseJobFetcher(ABC):
                         error_message=(
                             f"HTTP {exc.response.status_code} from {url_str} — blocked by portal"
                         ),
+                        diagnostic_code=diag_code,
                     )
             return [], CompanyTelemetry(
                 company=self.company_name,
@@ -127,6 +138,7 @@ class BaseJobFetcher(ABC):
                 total_available=None,
                 latency_ms=elapsed_ms,
                 error_message=self._format_error(exc),
+                diagnostic_code=diag_code,
             )
 
     @staticmethod

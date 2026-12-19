@@ -11,8 +11,8 @@ from app.fetchers.utils import (
     normalize_workplace_type,
     parse_date_to_iso,
     request_with_retry,
-    strip_html,
 )
+from app.services.job_description_hydrator import clean_html_preserving_formatting
 from app.schemas.job import RawJobPosting
 
 
@@ -73,8 +73,8 @@ class WorkableATSAdapter(BaseJobFetcher):
                 or f"https://apply.workable.com/{self.board_token}/j/{shortcode}/"
             ).strip()
             dept = str(item.get("department") or "").strip()
-            desc = strip_html(item.get("description") or "")
-            reqs = strip_html(item.get("requirements") or "")
+            desc = clean_html_preserving_formatting(item.get("description") or "")
+            reqs = clean_html_preserving_formatting(item.get("requirements") or "")
             full_desc = "\n".join(p for p in (dept, desc, reqs) if p).strip()
 
             locs = normalize_india_locations(candidate_locs, filter_to_india=True)
@@ -90,7 +90,7 @@ class WorkableATSAdapter(BaseJobFetcher):
                     external_job_id=shortcode,
                     company_name=self.company_name,
                     title=title,
-                    description=full_desc[:6000] if full_desc else None,
+                    description=full_desc[:12000] if full_desc else None,
                     locations=locs or ["India"],
                     workplace_type=workplace,
                     apply_url=apply_url,

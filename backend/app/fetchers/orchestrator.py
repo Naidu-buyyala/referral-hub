@@ -23,10 +23,21 @@ from app.fetchers.ai_job_scout import AIJobScout
 from app.fetchers.ats import (
     AshbyATSAdapter,
     AtlassianATSAdapter,
+    BambooHRATSAdapter,
+    GemATSAdapter,
     GreenhouseATSAdapter,
     LeverATSAdapter,
+    ManatalATSAdapter,
+    PersonioATSAdapter,
+    PinpointATSAdapter,
+    RecruiteeATSAdapter,
+    RecruiterboxATSAdapter,
+    RipplingATSAdapter,
     SmartRecruitersATSAdapter,
+    SuccessFactorsATSAdapter,
+    TeamtailorATSAdapter,
     WorkableATSAdapter,
+    ZohoRecruitATSAdapter,
     ZwayamATSAdapter,
 )
 from app.fetchers.base import BaseJobFetcher
@@ -61,6 +72,28 @@ def build_fetcher(cfg: CompanyConfig) -> BaseJobFetcher:
         return WorkableATSAdapter(cfg)
     if ats_type == "zwayam":
         return ZwayamATSAdapter(cfg)
+    if ats_type == "zohorecruit":
+        return ZohoRecruitATSAdapter(cfg)
+    if ats_type == "recruitee":
+        return RecruiteeATSAdapter(cfg)
+    if ats_type == "rippling":
+        return RipplingATSAdapter(cfg)
+    if ats_type == "bamboohr":
+        return BambooHRATSAdapter(cfg)
+    if ats_type == "successfactors":
+        return SuccessFactorsATSAdapter(cfg)
+    if ats_type == "manatal":
+        return ManatalATSAdapter(cfg)
+    if ats_type == "gem":
+        return GemATSAdapter(cfg)
+    if ats_type == "recruiterbox":
+        return RecruiterboxATSAdapter(cfg)
+    if ats_type == "pinpoint":
+        return PinpointATSAdapter(cfg)
+    if ats_type == "teamtailor":
+        return TeamtailorATSAdapter(cfg)
+    if ats_type == "personio":
+        return PersonioATSAdapter(cfg)
     if ats_type == "atlassian":
         return AtlassianATSAdapter(cfg)
     return AIJobScout(cfg)
@@ -216,7 +249,8 @@ class IngestionOrchestrator:
     ) -> tuple[list[NormalizedJob], CompanyTelemetry]:
         async with semaphore:
             is_rate_limited_adapter = isinstance(
-                fetcher, (WorkdayAdapter, SmartRecruitersAdapter, SmartRecruitersATSAdapter)
+                fetcher,
+                (WorkdayAdapter, SmartRecruitersAdapter, SmartRecruitersATSAdapter, ZwayamATSAdapter, ZohoRecruitATSAdapter),
             ) or (
                 isinstance(fetcher, AIJobScout)
                 and isinstance(fetcher._stage_a, (WorkdayAdapter, SmartRecruitersAdapter))

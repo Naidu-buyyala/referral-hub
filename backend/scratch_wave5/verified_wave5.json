@@ -1,0 +1,3224 @@
+[
+  {
+    "name": "ACEN",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.acenrenewables.com",
+    "careers_url": "https://careers.acenrenewables.com/",
+    "india_fresh": 1,
+    "total_jobs": 2,
+    "slug": "acen"
+  },
+  {
+    "name": "COFCO International",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.cofcointernational.com",
+    "careers_url": "https://careers.cofcointernational.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "cofco-international"
+  },
+  {
+    "name": "Burckhardt Compression",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.burckhardtcompression.com",
+    "careers_url": "https://careers.burckhardtcompression.com/",
+    "india_fresh": 12,
+    "total_jobs": 20,
+    "slug": "burckhardt-compression"
+  },
+  {
+    "name": "AMETEK",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.ametek.com",
+    "careers_url": "https://jobs.ametek.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "ametek"
+  },
+  {
+    "name": "Celeros Flow Technology",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.celerosft.com",
+    "careers_url": "https://careers.celerosft.com/",
+    "india_fresh": 6,
+    "total_jobs": 20,
+    "slug": "celeros-flow-technology"
+  },
+  {
+    "name": "Brandix",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.brandix.com",
+    "careers_url": "https://careers.brandix.com/",
+    "india_fresh": 12,
+    "total_jobs": 20,
+    "slug": "brandix"
+  },
+  {
+    "name": "Element Solutions",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.elementsolutionsinc.com",
+    "careers_url": "https://careers.elementsolutionsinc.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "element-solutions"
+  },
+  {
+    "name": "IBA",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.iba-worldwide.com",
+    "careers_url": "https://careers.iba-worldwide.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "iba"
+  },
+  {
+    "name": "Fortuna Entertainment Group",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.feg.eu",
+    "careers_url": "https://jobs.feg.eu/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "fortuna-entertainment-group"
+  },
+  {
+    "name": "Ingersoll Rand",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.irco.com",
+    "careers_url": "https://careers.irco.com/",
+    "india_fresh": 8,
+    "total_jobs": 20,
+    "slug": "ingersoll-rand"
+  },
+  {
+    "name": "Metso",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.metso.com",
+    "careers_url": "https://careers.metso.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "metso"
+  },
+  {
+    "name": "Mott MacDonald",
+    "ats_type": "successfactors",
+    "ats_board_token": "apply.mottmac.com",
+    "careers_url": "https://apply.mottmac.com/",
+    "india_fresh": 8,
+    "total_jobs": 20,
+    "slug": "mott-macdonald"
+  },
+  {
+    "name": "NEC Corporation",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.nec.com",
+    "careers_url": "https://careers.nec.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "nec-corporation"
+  },
+  {
+    "name": "BASF",
+    "ats_type": "successfactors",
+    "ats_board_token": "basf.jobs",
+    "careers_url": "https://basf.jobs/",
+    "india_fresh": 11,
+    "total_jobs": 20,
+    "slug": "basf"
+  },
+  {
+    "name": "NKT",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.nkt.com",
+    "careers_url": "https://jobs.nkt.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "nkt"
+  },
+  {
+    "name": "Sun Pharma",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.sunpharma.com",
+    "careers_url": "https://careers.sunpharma.com/",
+    "india_fresh": 17,
+    "total_jobs": 20,
+    "slug": "sun-pharma"
+  },
+  {
+    "name": "Trent",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.trentlimited.com",
+    "careers_url": "https://careers.trentlimited.com/",
+    "india_fresh": 20,
+    "total_jobs": 20,
+    "slug": "trent"
+  },
+  {
+    "name": "NTT DATA Business Solutions",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.nttdata-solutions.com",
+    "careers_url": "https://careers.nttdata-solutions.com/",
+    "india_fresh": 13,
+    "total_jobs": 20,
+    "slug": "ntt-data-business-solutions"
+  },
+  {
+    "name": "Reckitt",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.reckitt.com",
+    "careers_url": "https://careers.reckitt.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "reckitt"
+  },
+  {
+    "name": "Syensqo",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.syensqo.com",
+    "careers_url": "https://careers.syensqo.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "syensqo"
+  },
+  {
+    "name": "NTT DATA Inc.",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers-inc.nttdata.com",
+    "careers_url": "https://careers-inc.nttdata.com/",
+    "india_fresh": 14,
+    "total_jobs": 20,
+    "slug": "ntt-data-inc"
+  },
+  {
+    "name": "Apotex",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.apotex.com",
+    "careers_url": "https://careers.apotex.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "apotex"
+  },
+  {
+    "name": "Asian Paints",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.asianpaints.com",
+    "careers_url": "https://careers.asianpaints.com/",
+    "india_fresh": 20,
+    "total_jobs": 20,
+    "slug": "asian-paints"
+  },
+  {
+    "name": "BASF Catalysts",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.basf-catalystsmetals.com",
+    "careers_url": "https://careers.basf-catalystsmetals.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "basf-catalysts"
+  },
+  {
+    "name": "Cipla",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.cipla.com",
+    "careers_url": "https://careers.cipla.com/",
+    "india_fresh": 8,
+    "total_jobs": 20,
+    "slug": "cipla"
+  },
+  {
+    "name": "FORVIA Faurecia",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.faurecia.com",
+    "careers_url": "https://careers.faurecia.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "forvia-faurecia"
+  },
+  {
+    "name": "Lambda Therapeutic Research",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.lambda-cro.com",
+    "careers_url": "https://careers.lambda-cro.com/",
+    "india_fresh": 8,
+    "total_jobs": 8,
+    "slug": "lambda-therapeutic-research"
+  },
+  {
+    "name": "Intrepid Travel",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.intrepidtravel.com",
+    "careers_url": "https://careers.intrepidtravel.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "intrepid-travel"
+  },
+  {
+    "name": "Suntory Global Spirits",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.suntoryglobalspirits.com",
+    "careers_url": "https://careers.suntoryglobalspirits.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "suntory-global-spirits"
+  },
+  {
+    "name": "BCD Travel",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.bcdtravel.com",
+    "careers_url": "https://jobs.bcdtravel.com/",
+    "india_fresh": 6,
+    "total_jobs": 20,
+    "slug": "bcd-travel"
+  },
+  {
+    "name": "Colt Technology Services",
+    "ats_type": "successfactors",
+    "ats_board_token": "joblistings.colt.net",
+    "careers_url": "https://joblistings.colt.net/",
+    "india_fresh": 8,
+    "total_jobs": 20,
+    "slug": "colt-technology-services"
+  },
+  {
+    "name": "Bekaert",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.bekaert.com",
+    "careers_url": "https://jobs.bekaert.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "bekaert"
+  },
+  {
+    "name": "Advanced Energy",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.advanced-energy.com",
+    "careers_url": "https://jobs.advanced-energy.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "advanced-energy"
+  },
+  {
+    "name": "Lumen Technologies",
+    "ats_type": "successfactors",
+    "ats_board_token": "internaljobs.centurylink.com",
+    "careers_url": "https://internaljobs.centurylink.com/",
+    "india_fresh": 5,
+    "total_jobs": 20,
+    "slug": "lumen-technologies"
+  },
+  {
+    "name": "adesso",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.adesso-group.com",
+    "careers_url": "https://jobs.adesso-group.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "adesso"
+  },
+  {
+    "name": "CAF",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.caf.net",
+    "careers_url": "https://jobs.caf.net/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "caf"
+  },
+  {
+    "name": "Foundever",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.foundever.com",
+    "careers_url": "https://jobs.foundever.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "foundever"
+  },
+  {
+    "name": "Nuvoton Technology",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.nuvoton.com",
+    "careers_url": "https://jobs.nuvoton.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "nuvoton-technology"
+  },
+  {
+    "name": "Gainwell Technologies",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.gainwelltechnologies.com",
+    "careers_url": "https://jobs.gainwelltechnologies.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "gainwell-technologies"
+  },
+  {
+    "name": "Standard Chartered",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.standardchartered.com",
+    "careers_url": "https://jobs.standardchartered.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "standard-chartered-suc-39"
+  },
+  {
+    "name": "Krones",
+    "ats_type": "successfactors",
+    "ats_board_token": "career.krones.com",
+    "careers_url": "https://career.krones.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "krones"
+  },
+  {
+    "name": "Karlstorz",
+    "ats_type": "successfactors",
+    "ats_board_token": "career.karlstorz.com",
+    "careers_url": "https://career.karlstorz.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "karlstorz"
+  },
+  {
+    "name": "ANZ",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.anz.com",
+    "careers_url": "https://careers.anz.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "anz"
+  },
+  {
+    "name": "Actylis",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.actylis.com",
+    "careers_url": "https://careers.actylis.com/",
+    "india_fresh": 10,
+    "total_jobs": 20,
+    "slug": "actylis"
+  },
+  {
+    "name": "ADB SAFEGATE",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.adbsafegate.com",
+    "careers_url": "https://careers.adbsafegate.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "adb-safegate"
+  },
+  {
+    "name": "ACA Group",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.acaglobal.com",
+    "careers_url": "https://careers.acaglobal.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "aca-group"
+  },
+  {
+    "name": "SMBC",
+    "ats_type": "successfactors",
+    "ats_board_token": "careerasia.smbc.co.jp",
+    "careers_url": "https://careerasia.smbc.co.jp/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "smbc"
+  },
+  {
+    "name": "Avolta",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.avoltaworld.com",
+    "careers_url": "https://careers.avoltaworld.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "avolta"
+  },
+  {
+    "name": "Bajajauto",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.bajajauto.com",
+    "careers_url": "https://careers.bajajauto.com/",
+    "india_fresh": 20,
+    "total_jobs": 20,
+    "slug": "bajajauto"
+  },
+  {
+    "name": "Cmco",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.cmco.com",
+    "careers_url": "https://careers.cmco.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "cmco"
+  },
+  {
+    "name": "Clariant",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.clariant.com",
+    "careers_url": "https://careers.clariant.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "clariant"
+  },
+  {
+    "name": "EY",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.ey.com",
+    "careers_url": "https://careers.ey.com/",
+    "india_fresh": 13,
+    "total_jobs": 20,
+    "slug": "ey"
+  },
+  {
+    "name": "GKN Aerospace",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.gknaerospace.com",
+    "careers_url": "https://careers.gknaerospace.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "gkn-aerospace"
+  },
+  {
+    "name": "Glanbia",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.glanbia.com",
+    "careers_url": "https://careers.glanbia.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "glanbia"
+  },
+  {
+    "name": "Houghton Mifflin Harcourt",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.hmhco.com",
+    "careers_url": "https://careers.hmhco.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "houghton-mifflin-harcourt"
+  },
+  {
+    "name": "Hubbell",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.hubbell.com",
+    "careers_url": "https://careers.hubbell.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "hubbell"
+  },
+  {
+    "name": "International SOS",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.internationalsos.com",
+    "careers_url": "https://careers.internationalsos.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "international-sos"
+  },
+  {
+    "name": "Johnsonville",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.johnsonville.com",
+    "careers_url": "https://careers.johnsonville.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "johnsonville"
+  },
+  {
+    "name": "Knorr-Bremse",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.knorr-bremse.com",
+    "careers_url": "https://careers.knorr-bremse.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "knorr-bremse"
+  },
+  {
+    "name": "Luminous",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.luminousindia.com",
+    "careers_url": "https://careers.luminousindia.com/",
+    "india_fresh": 20,
+    "total_jobs": 20,
+    "slug": "luminous"
+  },
+  {
+    "name": "LyondellBasell",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.lyondellbasell.com",
+    "careers_url": "https://careers.lyondellbasell.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "lyondellbasell"
+  },
+  {
+    "name": "McCormick",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.mccormick.com",
+    "careers_url": "https://careers.mccormick.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "mccormick"
+  },
+  {
+    "name": "msg global solutions",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.msg-global.com",
+    "careers_url": "https://careers.msg-global.com/",
+    "india_fresh": 6,
+    "total_jobs": 20,
+    "slug": "msg-global-solutions"
+  },
+  {
+    "name": "Nomura",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.nomura.com",
+    "careers_url": "https://careers.nomura.com/",
+    "india_fresh": 11,
+    "total_jobs": 20,
+    "slug": "nomura"
+  },
+  {
+    "name": "Novo Nordisk",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.novonordisk.com",
+    "careers_url": "https://careers.novonordisk.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "novo-nordisk"
+  },
+  {
+    "name": "Lam Research",
+    "ats_type": "successfactors",
+    "ats_board_token": "opportunities.lamresearch.com",
+    "careers_url": "https://opportunities.lamresearch.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "lam-research"
+  },
+  {
+    "name": "Orica",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.orica.com",
+    "careers_url": "https://careers.orica.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "orica"
+  },
+  {
+    "name": "Oxford University Press",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.oup.com",
+    "careers_url": "https://careers.oup.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "oxford-university-press"
+  },
+  {
+    "name": "Deloitte South Asia",
+    "ats_type": "successfactors",
+    "ats_board_token": "southasiacareers.deloitte.com",
+    "careers_url": "https://southasiacareers.deloitte.com/",
+    "india_fresh": 20,
+    "total_jobs": 20,
+    "slug": "deloitte-south-asia"
+  },
+  {
+    "name": "Syngene International",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.syngeneintl.com",
+    "careers_url": "https://careers.syngeneintl.com/",
+    "india_fresh": 15,
+    "total_jobs": 20,
+    "slug": "syngene-international"
+  },
+  {
+    "name": "Zespri",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.zespri.com",
+    "careers_url": "https://careers.zespri.com/",
+    "india_fresh": 1,
+    "total_jobs": 7,
+    "slug": "zespri"
+  },
+  {
+    "name": "Zimvie",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.zimvie.com",
+    "careers_url": "https://careers.zimvie.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "zimvie"
+  },
+  {
+    "name": "Brose",
+    "ats_type": "successfactors",
+    "ats_board_token": "job.brose.com",
+    "careers_url": "https://job.brose.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "brose"
+  },
+  {
+    "name": "TechnipFMC",
+    "ats_type": "successfactors",
+    "ats_board_token": "careers.technipfmc.com",
+    "careers_url": "https://careers.technipfmc.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "technipfmc"
+  },
+  {
+    "name": "BT Group",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.bt.com",
+    "careers_url": "https://jobs.bt.com/",
+    "india_fresh": 4,
+    "total_jobs": 20,
+    "slug": "bt-group"
+  },
+  {
+    "name": "Cargill",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.cargill.com",
+    "careers_url": "https://jobs.cargill.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "cargill"
+  },
+  {
+    "name": "Dana",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.dana.com",
+    "careers_url": "https://jobs.dana.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "dana"
+  },
+  {
+    "name": "Indorama Ventures",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.indoramaventures.com",
+    "careers_url": "https://jobs.indoramaventures.com/",
+    "india_fresh": 1,
+    "total_jobs": 20,
+    "slug": "indorama-ventures"
+  },
+  {
+    "name": "Kmart Group",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.kmart.com.au",
+    "careers_url": "https://jobs.kmart.com.au/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "kmart-group"
+  },
+  {
+    "name": "SABIC",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.sabic.com",
+    "careers_url": "https://jobs.sabic.com/",
+    "india_fresh": 1,
+    "total_jobs": 4,
+    "slug": "sabic"
+  },
+  {
+    "name": "Vitesco Technologies",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.vitesco-technologies.com",
+    "careers_url": "https://jobs.vitesco-technologies.com/",
+    "india_fresh": 2,
+    "total_jobs": 20,
+    "slug": "vitesco-technologies"
+  },
+  {
+    "name": "Tenneco",
+    "ats_type": "successfactors",
+    "ats_board_token": "jobs.tenneco.com",
+    "careers_url": "https://jobs.tenneco.com/",
+    "india_fresh": 3,
+    "total_jobs": 20,
+    "slug": "tenneco"
+  },
+  {
+    "name": "Vodafone",
+    "ats_type": "successfactors",
+    "ats_board_token": "opportunities.vodafone.com",
+    "careers_url": "https://opportunities.vodafone.com/",
+    "india_fresh": 8,
+    "total_jobs": 20,
+    "slug": "vodafone"
+  },
+  {
+    "name": "Abacus  Outsourcing",
+    "ats_type": "manatal",
+    "ats_board_token": "abacus-outsourcing",
+    "careers_url": "https://www.careers-page.com/abacus-outsourcing",
+    "india_fresh": 1,
+    "total_jobs": 10,
+    "slug": "abacus-outsourcing"
+  },
+  {
+    "name": "ADI Group",
+    "ats_type": "manatal",
+    "ats_board_token": "adi-recruitment",
+    "careers_url": "https://www.careers-page.com/adi-recruitment",
+    "india_fresh": 1,
+    "total_jobs": 870,
+    "slug": "adi-group"
+  },
+  {
+    "name": "Alpha Iota BPO Sdn Bhd",
+    "ats_type": "manatal",
+    "ats_board_token": "alphaiotabpo",
+    "careers_url": "https://www.careers-page.com/alphaiotabpo",
+    "india_fresh": 1,
+    "total_jobs": 29,
+    "slug": "alpha-iota-bpo-sdn-bhd"
+  },
+  {
+    "name": "Aqilea",
+    "ats_type": "manatal",
+    "ats_board_token": "aqilea",
+    "careers_url": "https://www.careers-page.com/aqilea",
+    "india_fresh": 5,
+    "total_jobs": 100,
+    "slug": "aqilea"
+  },
+  {
+    "name": "Arthan",
+    "ats_type": "manatal",
+    "ats_board_token": "arthan",
+    "careers_url": "https://www.careers-page.com/arthan",
+    "india_fresh": 7,
+    "total_jobs": 91,
+    "slug": "arthan"
+  },
+  {
+    "name": "Asialocalize",
+    "ats_type": "manatal",
+    "ats_board_token": "asialocalize",
+    "careers_url": "https://www.careers-page.com/asialocalize",
+    "india_fresh": 1,
+    "total_jobs": 271,
+    "slug": "asialocalize"
+  },
+  {
+    "name": "Asians Group LLC",
+    "ats_type": "manatal",
+    "ats_board_token": "asian-group-llc",
+    "careers_url": "https://www.careers-page.com/asian-group-llc",
+    "india_fresh": 2,
+    "total_jobs": 5,
+    "slug": "asians-group-llc"
+  },
+  {
+    "name": "Assurance Controls Technologies Co., Inc.",
+    "ats_type": "manatal",
+    "ats_board_token": "assurance-controls-technologies-co-inc",
+    "careers_url": "https://www.careers-page.com/assurance-controls-technologies-co-inc",
+    "india_fresh": 3,
+    "total_jobs": 28,
+    "slug": "assurance-controls-technologies-co-inc"
+  },
+  {
+    "name": "ATA International Resources, Inc.",
+    "ats_type": "manatal",
+    "ats_board_token": "atsourcepro",
+    "careers_url": "https://www.careers-page.com/atsourcepro",
+    "india_fresh": 2,
+    "total_jobs": 8,
+    "slug": "ata-international-resources-inc"
+  },
+  {
+    "name": "Azeus Systems Limited",
+    "ats_type": "manatal",
+    "ats_board_token": "azeus-systems-limited",
+    "careers_url": "https://www.careers-page.com/azeus-systems-limited",
+    "india_fresh": 1,
+    "total_jobs": 58,
+    "slug": "azeus-systems-limited"
+  },
+  {
+    "name": "Bergamot Beaute",
+    "ats_type": "manatal",
+    "ats_board_token": "bergamot-beaute",
+    "careers_url": "https://www.careers-page.com/bergamot-beaute",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "bergamot-beaute"
+  },
+  {
+    "name": "Better Hire",
+    "ats_type": "manatal",
+    "ats_board_token": "betterhire-jobs",
+    "careers_url": "https://www.careers-page.com/betterhire-jobs",
+    "india_fresh": 1,
+    "total_jobs": 13,
+    "slug": "better-hire"
+  },
+  {
+    "name": "Bridge-it",
+    "ats_type": "manatal",
+    "ats_board_token": "bridgeit",
+    "careers_url": "https://www.careers-page.com/bridgeit",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "bridge-it"
+  },
+  {
+    "name": "BuildBear Labs",
+    "ats_type": "manatal",
+    "ats_board_token": "buildbear-labs",
+    "careers_url": "https://www.careers-page.com/buildbear-labs",
+    "india_fresh": 5,
+    "total_jobs": 6,
+    "slug": "buildbear-labs"
+  },
+  {
+    "name": "CC Staffing International",
+    "ats_type": "manatal",
+    "ats_board_token": "cc-staffing-international",
+    "careers_url": "https://www.careers-page.com/cc-staffing-international",
+    "india_fresh": 1,
+    "total_jobs": 29,
+    "slug": "cc-staffing-international"
+  },
+  {
+    "name": "Central Square Foundation",
+    "ats_type": "manatal",
+    "ats_board_token": "central-square-foundation",
+    "careers_url": "https://www.careers-page.com/central-square-foundation",
+    "india_fresh": 9,
+    "total_jobs": 22,
+    "slug": "central-square-foundation"
+  },
+  {
+    "name": "CloudEats",
+    "ats_type": "manatal",
+    "ats_board_token": "cloudeats",
+    "careers_url": "https://www.careers-page.com/cloudeats",
+    "india_fresh": 1,
+    "total_jobs": 86,
+    "slug": "cloudeats"
+  },
+  {
+    "name": "ComMutiny - The Youth Collective",
+    "ats_type": "manatal",
+    "ats_board_token": "commutiny",
+    "careers_url": "https://www.careers-page.com/commutiny",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "commutiny-the-youth-collective"
+  },
+  {
+    "name": "Cloud Counselage Pvt Ltd",
+    "ats_type": "manatal",
+    "ats_board_token": "cloud-counselage-pvt-ltd",
+    "careers_url": "https://www.careers-page.com/cloud-counselage-pvt-ltd",
+    "india_fresh": 10,
+    "total_jobs": 503,
+    "slug": "cloud-counselage-pvt-ltd"
+  },
+  {
+    "name": "CEGIS Foundation",
+    "ats_type": "manatal",
+    "ats_board_token": "cegis",
+    "careers_url": "https://www.careers-page.com/cegis",
+    "india_fresh": 9,
+    "total_jobs": 28,
+    "slug": "cegis-foundation"
+  },
+  {
+    "name": "Cyfle",
+    "ats_type": "manatal",
+    "ats_board_token": "cyfle",
+    "careers_url": "https://www.careers-page.com/cyfle",
+    "india_fresh": 1,
+    "total_jobs": 172,
+    "slug": "cyfle"
+  },
+  {
+    "name": "Dautom",
+    "ats_type": "manatal",
+    "ats_board_token": "dautom",
+    "careers_url": "https://www.careers-page.com/dautom",
+    "india_fresh": 2,
+    "total_jobs": 229,
+    "slug": "dautom"
+  },
+  {
+    "name": "DigiHyre",
+    "ats_type": "manatal",
+    "ats_board_token": "digihyre",
+    "careers_url": "https://www.careers-page.com/digihyre",
+    "india_fresh": 1,
+    "total_jobs": 9,
+    "slug": "digihyre"
+  },
+  {
+    "name": "EastWest Bank",
+    "ats_type": "manatal",
+    "ats_board_token": "eastwest-bank",
+    "careers_url": "https://www.careers-page.com/eastwest-bank",
+    "india_fresh": 1,
+    "total_jobs": 199,
+    "slug": "eastwest-bank"
+  },
+  {
+    "name": "EastWest BPO",
+    "ats_type": "manatal",
+    "ats_board_token": "eastwestbpo",
+    "careers_url": "https://www.careers-page.com/eastwestbpo",
+    "india_fresh": 3,
+    "total_jobs": 42,
+    "slug": "eastwest-bpo"
+  },
+  {
+    "name": "elGrocer - Online Grocery Delivery",
+    "ats_type": "manatal",
+    "ats_board_token": "elgrocercom",
+    "careers_url": "https://www.careers-page.com/elgrocercom",
+    "india_fresh": 1,
+    "total_jobs": 4,
+    "slug": "elgrocer-online-grocery-delivery"
+  },
+  {
+    "name": "Full Circle Agency",
+    "ats_type": "manatal",
+    "ats_board_token": "full-circle-agency",
+    "careers_url": "https://www.careers-page.com/full-circle-agency",
+    "india_fresh": 1,
+    "total_jobs": 53,
+    "slug": "full-circle-agency"
+  },
+  {
+    "name": "Gainstrong Careers",
+    "ats_type": "manatal",
+    "ats_board_token": "gainstrong-careers",
+    "careers_url": "https://www.careers-page.com/gainstrong-careers",
+    "india_fresh": 1,
+    "total_jobs": 197,
+    "slug": "gainstrong-careers"
+  },
+  {
+    "name": "Gear Inc",
+    "ats_type": "manatal",
+    "ats_board_token": "gear-inc-2",
+    "careers_url": "https://www.careers-page.com/gear-inc-2",
+    "india_fresh": 2,
+    "total_jobs": 223,
+    "slug": "gear-inc"
+  },
+  {
+    "name": "Gigafactor Solutions",
+    "ats_type": "manatal",
+    "ats_board_token": "gigafactor-solutions",
+    "careers_url": "https://www.careers-page.com/gigafactor-solutions",
+    "india_fresh": 9,
+    "total_jobs": 19,
+    "slug": "gigafactor-solutions"
+  },
+  {
+    "name": "ADV TECHMINDS",
+    "ats_type": "manatal",
+    "ats_board_token": "freelancer-career",
+    "careers_url": "https://www.careers-page.com/freelancer-career",
+    "india_fresh": 10,
+    "total_jobs": 510,
+    "slug": "adv-techminds"
+  },
+  {
+    "name": "Global Coordination Center",
+    "ats_type": "manatal",
+    "ats_board_token": "global-coordination-center",
+    "careers_url": "https://www.careers-page.com/global-coordination-center",
+    "india_fresh": 2,
+    "total_jobs": 24,
+    "slug": "global-coordination-center"
+  },
+  {
+    "name": "Ground Zero",
+    "ats_type": "manatal",
+    "ats_board_token": "groundzero",
+    "careers_url": "https://www.careers-page.com/groundzero",
+    "india_fresh": 10,
+    "total_jobs": 29,
+    "slug": "ground-zero"
+  },
+  {
+    "name": "Gulf Workforce",
+    "ats_type": "manatal",
+    "ats_board_token": "gulf-workforce",
+    "careers_url": "https://www.careers-page.com/gulf-workforce",
+    "india_fresh": 1,
+    "total_jobs": 181,
+    "slug": "gulf-workforce"
+  },
+  {
+    "name": "Har Aik Global Associates LLP",
+    "ats_type": "manatal",
+    "ats_board_token": "haraik",
+    "careers_url": "https://www.careers-page.com/haraik",
+    "india_fresh": 1,
+    "total_jobs": 7,
+    "slug": "har-aik-global-associates-llp"
+  },
+  {
+    "name": "HelloConnect Inc.",
+    "ats_type": "manatal",
+    "ats_board_token": "helloconnect-inc",
+    "careers_url": "https://www.careers-page.com/helloconnect-inc",
+    "india_fresh": 1,
+    "total_jobs": 21,
+    "slug": "helloconnect-inc"
+  },
+  {
+    "name": "High Output Ventures",
+    "ats_type": "manatal",
+    "ats_board_token": "hov-careers",
+    "careers_url": "https://www.careers-page.com/hov-careers",
+    "india_fresh": 1,
+    "total_jobs": 2,
+    "slug": "high-output-ventures"
+  },
+  {
+    "name": "HR Ways",
+    "ats_type": "manatal",
+    "ats_board_token": "hr-ways-3",
+    "careers_url": "https://www.careers-page.com/hr-ways-3",
+    "india_fresh": 1,
+    "total_jobs": 203,
+    "slug": "hr-ways"
+  },
+  {
+    "name": "Axinan Pte Ltd",
+    "ats_type": "manatal",
+    "ats_board_token": "igloo-careers",
+    "careers_url": "https://www.careers-page.com/igloo-careers",
+    "india_fresh": 1,
+    "total_jobs": 33,
+    "slug": "axinan-pte-ltd"
+  },
+  {
+    "name": "Involve Learning Solutions Foundation",
+    "ats_type": "manatal",
+    "ats_board_token": "involve-learning-solutions-foundation",
+    "careers_url": "https://www.careers-page.com/involve-learning-solutions-foundation",
+    "india_fresh": 2,
+    "total_jobs": 3,
+    "slug": "involve-learning-solutions-foundation"
+  },
+  {
+    "name": "Integrated Office Solutions Inc.",
+    "ats_type": "manatal",
+    "ats_board_token": "integrated-office-solutions-inc",
+    "careers_url": "https://www.careers-page.com/integrated-office-solutions-inc",
+    "india_fresh": 3,
+    "total_jobs": 21,
+    "slug": "integrated-office-solutions-inc"
+  },
+  {
+    "name": "iSHR for IT & Surveillance",
+    "ats_type": "manatal",
+    "ats_board_token": "ishr",
+    "careers_url": "https://www.careers-page.com/ishr",
+    "india_fresh": 5,
+    "total_jobs": 158,
+    "slug": "ishr-for-it-surveillance"
+  },
+  {
+    "name": "Itproposal",
+    "ats_type": "manatal",
+    "ats_board_token": "itproposal",
+    "careers_url": "https://www.careers-page.com/itproposal",
+    "india_fresh": 2,
+    "total_jobs": 154,
+    "slug": "itproposal"
+  },
+  {
+    "name": "Jobskey Consultancy",
+    "ats_type": "manatal",
+    "ats_board_token": "jobskeyconsultancy",
+    "careers_url": "https://www.careers-page.com/jobskeyconsultancy",
+    "india_fresh": 3,
+    "total_jobs": 705,
+    "slug": "jobskey-consultancy"
+  },
+  {
+    "name": "JWay Group, Inc.",
+    "ats_type": "manatal",
+    "ats_board_token": "jway-group-inc",
+    "careers_url": "https://www.careers-page.com/jway-group-inc",
+    "india_fresh": 6,
+    "total_jobs": 39,
+    "slug": "jway-group-inc"
+  },
+  {
+    "name": "Key",
+    "ats_type": "manatal",
+    "ats_board_token": "key",
+    "careers_url": "https://www.careers-page.com/key",
+    "india_fresh": 6,
+    "total_jobs": 10,
+    "slug": "key"
+  },
+  {
+    "name": "Labhya",
+    "ats_type": "manatal",
+    "ats_board_token": "labhya-foundation-2",
+    "careers_url": "https://www.careers-page.com/labhya-foundation-2",
+    "india_fresh": 2,
+    "total_jobs": 5,
+    "slug": "labhya"
+  },
+  {
+    "name": "Loop Subscriptions",
+    "ats_type": "manatal",
+    "ats_board_token": "loop-subscriptions",
+    "careers_url": "https://www.careers-page.com/loop-subscriptions",
+    "india_fresh": 7,
+    "total_jobs": 7,
+    "slug": "loop-subscriptions"
+  },
+  {
+    "name": "M365Connect",
+    "ats_type": "manatal",
+    "ats_board_token": "m365connect",
+    "careers_url": "https://www.careers-page.com/m365connect",
+    "india_fresh": 1,
+    "total_jobs": 118,
+    "slug": "m365connect"
+  },
+  {
+    "name": "Niv Della Beauty Innovations",
+    "ats_type": "manatal",
+    "ats_board_token": "nivdella",
+    "careers_url": "https://www.careers-page.com/nivdella",
+    "india_fresh": 9,
+    "total_jobs": 11,
+    "slug": "niv-della-beauty-innovations"
+  },
+  {
+    "name": "OneTeamAnywhere",
+    "ats_type": "manatal",
+    "ats_board_token": "ota",
+    "careers_url": "https://www.careers-page.com/ota",
+    "india_fresh": 1,
+    "total_jobs": 12,
+    "slug": "oneteamanywhere"
+  },
+  {
+    "name": "Oxydata Software",
+    "ats_type": "manatal",
+    "ats_board_token": "oxy",
+    "careers_url": "https://www.careers-page.com/oxy",
+    "india_fresh": 1,
+    "total_jobs": 63,
+    "slug": "oxydata-software"
+  },
+  {
+    "name": "PayTech Nexus Ltd",
+    "ats_type": "manatal",
+    "ats_board_token": "paytech-nexus-ltd",
+    "careers_url": "https://www.careers-page.com/paytech-nexus-ltd",
+    "india_fresh": 1,
+    "total_jobs": 140,
+    "slug": "paytech-nexus-ltd"
+  },
+  {
+    "name": "PEO Consulting Limited",
+    "ats_type": "manatal",
+    "ats_board_token": "peo-consulting-limited-2",
+    "careers_url": "https://www.careers-page.com/peo-consulting-limited-2",
+    "india_fresh": 1,
+    "total_jobs": 134,
+    "slug": "peo-consulting-limited"
+  },
+  {
+    "name": "PradeepIT Consulting Services Pvt Ltd",
+    "ats_type": "manatal",
+    "ats_board_token": "pradeepit",
+    "careers_url": "https://www.careers-page.com/pradeepit",
+    "india_fresh": 6,
+    "total_jobs": 2010,
+    "slug": "pradeepit-consulting-services-pvt-ltd"
+  },
+  {
+    "name": "PrimeSync Solutions",
+    "ats_type": "manatal",
+    "ats_board_token": "primesync-solutions",
+    "careers_url": "https://www.careers-page.com/primesync-solutions",
+    "india_fresh": 3,
+    "total_jobs": 22,
+    "slug": "primesync-solutions"
+  },
+  {
+    "name": "Pro Coffee Gear",
+    "ats_type": "manatal",
+    "ats_board_token": "pro-coffee-gear",
+    "careers_url": "https://www.careers-page.com/pro-coffee-gear",
+    "india_fresh": 1,
+    "total_jobs": 101,
+    "slug": "pro-coffee-gear"
+  },
+  {
+    "name": "People Perfect",
+    "ats_type": "manatal",
+    "ats_board_token": "professionalemployers",
+    "careers_url": "https://www.careers-page.com/professionalemployers",
+    "india_fresh": 1,
+    "total_jobs": 232,
+    "slug": "people-perfect"
+  },
+  {
+    "name": "Quantum Strides LLC",
+    "ats_type": "manatal",
+    "ats_board_token": "quantum-strides-llc",
+    "careers_url": "https://www.careers-page.com/quantum-strides-llc",
+    "india_fresh": 4,
+    "total_jobs": 168,
+    "slug": "quantum-strides-llc"
+  },
+  {
+    "name": "RGH-Global Limited",
+    "ats_type": "manatal",
+    "ats_board_token": "rgh-global",
+    "careers_url": "https://www.careers-page.com/rgh-global",
+    "india_fresh": 2,
+    "total_jobs": 647,
+    "slug": "rgh-global-limited"
+  },
+  {
+    "name": "RxCloud",
+    "ats_type": "manatal",
+    "ats_board_token": "rxcloud",
+    "careers_url": "https://www.careers-page.com/rxcloud",
+    "india_fresh": 2,
+    "total_jobs": 86,
+    "slug": "rxcloud"
+  },
+  {
+    "name": "Recruitment",
+    "ats_type": "manatal",
+    "ats_board_token": "recruitmentpage",
+    "careers_url": "https://www.careers-page.com/recruitmentpage",
+    "india_fresh": 2,
+    "total_jobs": 6,
+    "slug": "recruitment"
+  },
+  {
+    "name": "Savvy Search",
+    "ats_type": "manatal",
+    "ats_board_token": "savvysearch",
+    "careers_url": "https://www.careers-page.com/savvysearch",
+    "india_fresh": 10,
+    "total_jobs": 400,
+    "slug": "savvy-search"
+  },
+  {
+    "name": "Siegen HR Solutions, Inc.",
+    "ats_type": "manatal",
+    "ats_board_token": "siegensolutions",
+    "careers_url": "https://www.careers-page.com/siegensolutions",
+    "india_fresh": 10,
+    "total_jobs": 171,
+    "slug": "siegen-hr-solutions-inc"
+  },
+  {
+    "name": "Sprout Solutions Phil. Inc.",
+    "ats_type": "manatal",
+    "ats_board_token": "sprout-solutions-phil-inc",
+    "careers_url": "https://www.careers-page.com/sprout-solutions-phil-inc",
+    "india_fresh": 4,
+    "total_jobs": 58,
+    "slug": "sprout-solutions-phil-inc"
+  },
+  {
+    "name": "Stridefuture Technologies",
+    "ats_type": "manatal",
+    "ats_board_token": "stridefuture",
+    "careers_url": "https://www.careers-page.com/stridefuture",
+    "india_fresh": 6,
+    "total_jobs": 11,
+    "slug": "stridefuture-technologies"
+  },
+  {
+    "name": "Sunnies Inc",
+    "ats_type": "manatal",
+    "ats_board_token": "sunnies-inc",
+    "careers_url": "https://www.careers-page.com/sunnies-inc",
+    "india_fresh": 3,
+    "total_jobs": 30,
+    "slug": "sunnies-inc"
+  },
+  {
+    "name": "Supersourcing",
+    "ats_type": "manatal",
+    "ats_board_token": "supersourcing",
+    "careers_url": "https://www.careers-page.com/supersourcing",
+    "india_fresh": 3,
+    "total_jobs": 81,
+    "slug": "supersourcing"
+  },
+  {
+    "name": "SuperStuff",
+    "ats_type": "manatal",
+    "ats_board_token": "superstuff-2",
+    "careers_url": "https://www.careers-page.com/superstuff-2",
+    "india_fresh": 9,
+    "total_jobs": 31,
+    "slug": "superstuff"
+  },
+  {
+    "name": "TAAS Partners",
+    "ats_type": "manatal",
+    "ats_board_token": "taas-partners",
+    "careers_url": "https://www.careers-page.com/taas-partners",
+    "india_fresh": 9,
+    "total_jobs": 29,
+    "slug": "taas-partners"
+  },
+  {
+    "name": "The Convergence Foundation",
+    "ats_type": "manatal",
+    "ats_board_token": "the-convergence-foundation",
+    "careers_url": "https://www.careers-page.com/the-convergence-foundation",
+    "india_fresh": 8,
+    "total_jobs": 80,
+    "slug": "the-convergence-foundation"
+  },
+  {
+    "name": "The Golden Legacy Financing Corporation",
+    "ats_type": "manatal",
+    "ats_board_token": "the-golden-legacy-financing-corporation-2",
+    "careers_url": "https://www.careers-page.com/the-golden-legacy-financing-corporation-2",
+    "india_fresh": 1,
+    "total_jobs": 28,
+    "slug": "the-golden-legacy-financing-corporation"
+  },
+  {
+    "name": "Toyota Mobility Solutions Philippines",
+    "ats_type": "manatal",
+    "ats_board_token": "toyota-mobility-solutions-philippines",
+    "careers_url": "https://www.careers-page.com/toyota-mobility-solutions-philippines",
+    "india_fresh": 1,
+    "total_jobs": 2,
+    "slug": "toyota-mobility-solutions-philippines"
+  },
+  {
+    "name": "Tutopiya Pte Ltd",
+    "ats_type": "manatal",
+    "ats_board_token": "tutopiya-pte-ltd",
+    "careers_url": "https://www.careers-page.com/tutopiya-pte-ltd",
+    "india_fresh": 1,
+    "total_jobs": 6,
+    "slug": "tutopiya-pte-ltd"
+  },
+  {
+    "name": "UpRush Social Geekers",
+    "ats_type": "manatal",
+    "ats_board_token": "uprush-social-geekers-inc",
+    "careers_url": "https://www.careers-page.com/uprush-social-geekers-inc",
+    "india_fresh": 10,
+    "total_jobs": 21,
+    "slug": "uprush-social-geekers"
+  },
+  {
+    "name": "Uptech Solution PTE Ltd",
+    "ats_type": "manatal",
+    "ats_board_token": "uptech-careers",
+    "careers_url": "https://www.careers-page.com/uptech-careers",
+    "india_fresh": 2,
+    "total_jobs": 3,
+    "slug": "uptech-solution-pte-ltd"
+  },
+  {
+    "name": "User Experience Researchers Pte.Ltd",
+    "ats_type": "manatal",
+    "ats_board_token": "user-experience-researchers-pteltd",
+    "careers_url": "https://www.careers-page.com/user-experience-researchers-pteltd",
+    "india_fresh": 1,
+    "total_jobs": 45,
+    "slug": "user-experience-researchers-pte-ltd"
+  },
+  {
+    "name": "Uy, Nicolasora & Associates, Co.",
+    "ats_type": "manatal",
+    "ats_board_token": "uy-nicolasora-associates-co",
+    "careers_url": "https://www.careers-page.com/uy-nicolasora-associates-co",
+    "india_fresh": 4,
+    "total_jobs": 4,
+    "slug": "uy-nicolasora-associates-co"
+  },
+  {
+    "name": "Verve Square Technologies",
+    "ats_type": "manatal",
+    "ats_board_token": "verve-square-technologies",
+    "careers_url": "https://www.careers-page.com/verve-square-technologies",
+    "india_fresh": 5,
+    "total_jobs": 6,
+    "slug": "verve-square-technologies"
+  },
+  {
+    "name": "Vertis Digital",
+    "ats_type": "manatal",
+    "ats_board_token": "vertis-digital",
+    "careers_url": "https://www.careers-page.com/vertis-digital",
+    "india_fresh": 3,
+    "total_jobs": 15,
+    "slug": "vertis-digital"
+  },
+  {
+    "name": "Cloudraft",
+    "ats_type": "gem",
+    "ats_board_token": "cloudraft",
+    "careers_url": "https://jobs.gem.com/cloudraft",
+    "india_fresh": 1,
+    "total_jobs": 4,
+    "slug": "cloudraft"
+  },
+  {
+    "name": "Daxko",
+    "ats_type": "gem",
+    "ats_board_token": "daxko",
+    "careers_url": "https://jobs.gem.com/daxko",
+    "india_fresh": 8,
+    "total_jobs": 31,
+    "slug": "daxko"
+  },
+  {
+    "name": "Hacktron AI",
+    "ats_type": "gem",
+    "ats_board_token": "hacktron",
+    "careers_url": "https://jobs.gem.com/hacktron",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "hacktron-ai"
+  },
+  {
+    "name": "Index Exchange",
+    "ats_type": "gem",
+    "ats_board_token": "index-exchange",
+    "careers_url": "https://jobs.gem.com/index-exchange",
+    "india_fresh": 3,
+    "total_jobs": 30,
+    "slug": "index-exchange"
+  },
+  {
+    "name": "Purespectrum",
+    "ats_type": "gem",
+    "ats_board_token": "purespectrum",
+    "careers_url": "https://jobs.gem.com/purespectrum",
+    "india_fresh": 1,
+    "total_jobs": 5,
+    "slug": "purespectrum"
+  },
+  {
+    "name": "SoundHound AI",
+    "ats_type": "gem",
+    "ats_board_token": "soundhound",
+    "careers_url": "https://jobs.gem.com/soundhound",
+    "india_fresh": 2,
+    "total_jobs": 8,
+    "slug": "soundhound-ai"
+  },
+  {
+    "name": "Allen Online",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "allendigital",
+    "careers_url": "https://allendigital.hire.trakstar.com/",
+    "india_fresh": 19,
+    "total_jobs": 77,
+    "slug": "allen-online"
+  },
+  {
+    "name": "#twiceasnice Recruiting",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "twonice",
+    "careers_url": "https://twonice.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 125,
+    "slug": "twiceasnice-recruiting"
+  },
+  {
+    "name": "Ashna Enterprise",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "ashna",
+    "careers_url": "https://ashna.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "ashna-enterprise"
+  },
+  {
+    "name": "Atlantic Data Bureau Services Pvt. Ltd",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "atlantic",
+    "careers_url": "https://atlantic.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "atlantic-data-bureau-services-pvt-ltd"
+  },
+  {
+    "name": "AUC Ventures Private Limited",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "aucventures",
+    "careers_url": "https://aucventures.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "auc-ventures-private-limited"
+  },
+  {
+    "name": "BeyondBytes",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "beyondbytes",
+    "careers_url": "https://beyondbytes.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "beyondbytes"
+  },
+  {
+    "name": "CMR University",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "cmruni",
+    "careers_url": "https://cmruni.hire.trakstar.com/",
+    "india_fresh": 7,
+    "total_jobs": 13,
+    "slug": "cmr-university"
+  },
+  {
+    "name": "Credibase Inc.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "credibase",
+    "careers_url": "https://credibase.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "credibase-inc"
+  },
+  {
+    "name": "BRAC INTERNATIONAL",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "bracinternational",
+    "careers_url": "https://bracinternational.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 10,
+    "slug": "brac-international"
+  },
+  {
+    "name": "Cybrilla",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "cybrilla",
+    "careers_url": "https://cybrilla.hire.trakstar.com/",
+    "india_fresh": 10,
+    "total_jobs": 10,
+    "slug": "cybrilla"
+  },
+  {
+    "name": "CrelioHealth",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "creliohealth",
+    "careers_url": "https://creliohealth.hire.trakstar.com/",
+    "india_fresh": 7,
+    "total_jobs": 8,
+    "slug": "creliohealth"
+  },
+  {
+    "name": "Dekoit",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "dekoit",
+    "careers_url": "https://dekoit.hire.trakstar.com/",
+    "india_fresh": 4,
+    "total_jobs": 4,
+    "slug": "dekoit"
+  },
+  {
+    "name": "Dream11 Inc.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "dream11",
+    "careers_url": "https://dream11.hire.trakstar.com/",
+    "india_fresh": 4,
+    "total_jobs": 4,
+    "slug": "dream11-inc"
+  },
+  {
+    "name": "DataCore Software",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "datacore",
+    "careers_url": "https://datacore.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 8,
+    "slug": "datacore-software"
+  },
+  {
+    "name": "Eduisfun",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "eduisfun",
+    "careers_url": "https://eduisfun.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "eduisfun"
+  },
+  {
+    "name": "eGovernments Foundation",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "egovernments",
+    "careers_url": "https://egovernments.hire.trakstar.com/",
+    "india_fresh": 8,
+    "total_jobs": 8,
+    "slug": "egovernments-foundation"
+  },
+  {
+    "name": "Easebuzz Pvt Ltd",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "easebuzz",
+    "careers_url": "https://easebuzz.hire.trakstar.com/",
+    "india_fresh": 20,
+    "total_jobs": 35,
+    "slug": "easebuzz-pvt-ltd"
+  },
+  {
+    "name": "Drip Capital",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "dripcapital",
+    "careers_url": "https://dripcapital.hire.trakstar.com/",
+    "india_fresh": 4,
+    "total_jobs": 6,
+    "slug": "drip-capital"
+  },
+  {
+    "name": "Ekya Schools",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "ekyaschools",
+    "careers_url": "https://ekyaschools.hire.trakstar.com/",
+    "india_fresh": 16,
+    "total_jobs": 16,
+    "slug": "ekya-schools"
+  },
+  {
+    "name": "enFocus",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "enfocus",
+    "careers_url": "https://enfocus.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 2,
+    "slug": "enfocus"
+  },
+  {
+    "name": "encircle.io",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "encircleio",
+    "careers_url": "https://encircleio.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "encircle-io"
+  },
+  {
+    "name": "FarMart",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "farmart",
+    "careers_url": "https://farmart.hire.trakstar.com/",
+    "india_fresh": 14,
+    "total_jobs": 14,
+    "slug": "farmart"
+  },
+  {
+    "name": "Fitfyles LLP",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "fitfyles",
+    "careers_url": "https://fitfyles.hire.trakstar.com/",
+    "india_fresh": 7,
+    "total_jobs": 7,
+    "slug": "fitfyles-llp"
+  },
+  {
+    "name": "GFXRIDER.COM",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "gfxrider",
+    "careers_url": "https://gfxrider.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "gfxrider-com"
+  },
+  {
+    "name": "fosila",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "fosila",
+    "careers_url": "https://fosila.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "fosila"
+  },
+  {
+    "name": "Frontline Managed Services",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "frontlinems",
+    "careers_url": "https://frontlinems.hire.trakstar.com/",
+    "india_fresh": 10,
+    "total_jobs": 14,
+    "slug": "frontline-managed-services"
+  },
+  {
+    "name": "Exotel Techcom Pvt Ltd",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "exotel",
+    "careers_url": "https://exotel.hire.trakstar.com/",
+    "india_fresh": 20,
+    "total_jobs": 39,
+    "slug": "exotel-techcom-pvt-ltd"
+  },
+  {
+    "name": "Grey Orange India",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "greyorange35508",
+    "careers_url": "https://greyorange35508.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "grey-orange-india"
+  },
+  {
+    "name": "High5Store.com",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "high5store",
+    "careers_url": "https://high5store.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "high5store-com"
+  },
+  {
+    "name": "HackerEarth",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "hackerearthjobs",
+    "careers_url": "https://hackerearthjobs.hire.trakstar.com/",
+    "india_fresh": 5,
+    "total_jobs": 5,
+    "slug": "hackerearth"
+  },
+  {
+    "name": "IMAP Systems Pvt. Ltd.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "imapsystems",
+    "careers_url": "https://imapsystems.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "imap-systems-pvt-ltd"
+  },
+  {
+    "name": "Imsi",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "imsi",
+    "careers_url": "https://imsi.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "imsi"
+  },
+  {
+    "name": "Inorison Technologies",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "inorison",
+    "careers_url": "https://inorison.hire.trakstar.com/",
+    "india_fresh": 4,
+    "total_jobs": 5,
+    "slug": "inorison-technologies"
+  },
+  {
+    "name": "IMI Process Automation",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "imicriticalengineering",
+    "careers_url": "https://imicriticalengineering.hire.trakstar.com/",
+    "india_fresh": 4,
+    "total_jobs": 32,
+    "slug": "imi-process-automation"
+  },
+  {
+    "name": "Ladybird Web Solution Pvt Ltd",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "ladybird",
+    "careers_url": "https://ladybird.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "ladybird-web-solution-pvt-ltd"
+  },
+  {
+    "name": "Lattice Technologies Pvt Ltd",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "1lattice",
+    "careers_url": "https://1lattice.hire.trakstar.com/",
+    "india_fresh": 20,
+    "total_jobs": 30,
+    "slug": "lattice-technologies-pvt-ltd"
+  },
+  {
+    "name": "Lummo (Formerly Bukukas)",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "lummo",
+    "careers_url": "https://lummo.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "lummo-formerly-bukukas"
+  },
+  {
+    "name": "LogiNext",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "loginext",
+    "careers_url": "https://loginext.hire.trakstar.com/",
+    "india_fresh": 20,
+    "total_jobs": 87,
+    "slug": "loginext"
+  },
+  {
+    "name": "LEAMS Education Services (Gamma Holdings LLC.)",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "leamseducation",
+    "careers_url": "https://leamseducation.hire.trakstar.com/",
+    "india_fresh": 10,
+    "total_jobs": 155,
+    "slug": "leams-education-services-gamma-holdings-llc"
+  },
+  {
+    "name": "New Media Guru India pvt. Ltd.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "newmedia",
+    "careers_url": "https://newmedia.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "new-media-guru-india-pvt-ltd"
+  },
+  {
+    "name": "MoEngage Inc",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "moengage",
+    "careers_url": "https://moengage.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "moengage-inc"
+  },
+  {
+    "name": "Pack N Go Holidays Pvt Ltd",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "packngo",
+    "careers_url": "https://packngo.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "pack-n-go-holidays-pvt-ltd"
+  },
+  {
+    "name": "PPTS India",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "ppts",
+    "careers_url": "https://ppts.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "ppts-india"
+  },
+  {
+    "name": "releaseMyAd.com",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "releasemyad",
+    "careers_url": "https://releasemyad.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "releasemyad-com"
+  },
+  {
+    "name": "Resolveindia7",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "resolveindia7",
+    "careers_url": "https://resolveindia7.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "resolveindia7"
+  },
+  {
+    "name": "shivaopticals",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "shivaopticals",
+    "careers_url": "https://shivaopticals.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "shivaopticals"
+  },
+  {
+    "name": "SiftHub",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "sifthub",
+    "careers_url": "https://sifthub.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 4,
+    "slug": "sifthub"
+  },
+  {
+    "name": "Srijan Technologies PVT LTD",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "srijantech",
+    "careers_url": "https://srijantech.hire.trakstar.com/",
+    "india_fresh": 19,
+    "total_jobs": 20,
+    "slug": "srijan-technologies-pvt-ltd"
+  },
+  {
+    "name": "Tenthpin",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "tenthpin",
+    "careers_url": "https://tenthpin.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 51,
+    "slug": "tenthpin"
+  },
+  {
+    "name": "Trickle Up",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "trickleup",
+    "careers_url": "https://trickleup.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 6,
+    "slug": "trickle-up"
+  },
+  {
+    "name": "Tookitaki Holding PTE LTD",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "tookitaki78808",
+    "careers_url": "https://tookitaki78808.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 6,
+    "slug": "tookitaki-holding-pte-ltd"
+  },
+  {
+    "name": "Wrap Chic",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "wrapchic",
+    "careers_url": "https://wrapchic.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "wrap-chic"
+  },
+  {
+    "name": "WeWork India",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "weworkindia",
+    "careers_url": "https://weworkindia.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "wework-india"
+  },
+  {
+    "name": "Ziplr Technology Private Limited",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "ziplr",
+    "careers_url": "https://ziplr.hire.trakstar.com/",
+    "india_fresh": 7,
+    "total_jobs": 7,
+    "slug": "ziplr-technology-private-limited"
+  },
+  {
+    "name": "Advantech",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "advantech",
+    "careers_url": "https://advantech.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "advantech"
+  },
+  {
+    "name": "ACAP Solutions India Pvt. Ltd.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "acsconsulting",
+    "careers_url": "https://acsconsulting.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "acap-solutions-india-pvt-ltd"
+  },
+  {
+    "name": "Agara",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "agaralabs",
+    "careers_url": "https://agaralabs.hire.trakstar.com/",
+    "india_fresh": 11,
+    "total_jobs": 12,
+    "slug": "agara"
+  },
+  {
+    "name": "Boxmyspace",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "boxmyspace",
+    "careers_url": "https://boxmyspace.hire.trakstar.com/",
+    "india_fresh": 7,
+    "total_jobs": 7,
+    "slug": "boxmyspace"
+  },
+  {
+    "name": "CAST Software Inc.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "castsoftware",
+    "careers_url": "https://castsoftware.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 10,
+    "slug": "cast-software-inc"
+  },
+  {
+    "name": "Eventech Entertainment",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "eventech",
+    "careers_url": "https://eventech.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "eventech-entertainment"
+  },
+  {
+    "name": "Onclusive",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "onclusive",
+    "careers_url": "https://onclusive.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 22,
+    "slug": "onclusive"
+  },
+  {
+    "name": "Vida Shoes International",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "vidagroup",
+    "careers_url": "https://vidagroup.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 14,
+    "slug": "vida-shoes-international"
+  },
+  {
+    "name": "Top Closers",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "topclosers",
+    "careers_url": "https://topclosers.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1298,
+    "slug": "top-closers"
+  },
+  {
+    "name": "Apexft",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "apexft",
+    "careers_url": "https://apexft.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "apexft"
+  },
+  {
+    "name": "Beevolve",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "beevolve",
+    "careers_url": "https://beevolve.hire.trakstar.com/",
+    "india_fresh": 4,
+    "total_jobs": 4,
+    "slug": "beevolve"
+  },
+  {
+    "name": "CarCredible",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "carcredible",
+    "careers_url": "https://carcredible.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "carcredible"
+  },
+  {
+    "name": "Clearstone",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "clearstone",
+    "careers_url": "https://clearstone.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "clearstone"
+  },
+  {
+    "name": "Braveston",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "braveston",
+    "careers_url": "https://braveston.hire.trakstar.com/",
+    "india_fresh": 6,
+    "total_jobs": 6,
+    "slug": "braveston"
+  },
+  {
+    "name": "Cityflo",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "cityflo",
+    "careers_url": "https://cityflo.hire.trakstar.com/",
+    "india_fresh": 8,
+    "total_jobs": 8,
+    "slug": "cityflo"
+  },
+  {
+    "name": "Darwin Labs Pvt Ltd.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "darwinlabs",
+    "careers_url": "https://darwinlabs.hire.trakstar.com/",
+    "india_fresh": 8,
+    "total_jobs": 8,
+    "slug": "darwin-labs-pvt-ltd"
+  },
+  {
+    "name": "floatingPoint",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "floatingpoint",
+    "careers_url": "https://floatingpoint.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "floatingpoint"
+  },
+  {
+    "name": "Fortis Healthcare",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "fortishealthcare",
+    "careers_url": "https://fortishealthcare.hire.trakstar.com/",
+    "india_fresh": 9,
+    "total_jobs": 9,
+    "slug": "fortis-healthcare"
+  },
+  {
+    "name": "Fingent Technology",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "fingentux",
+    "careers_url": "https://fingentux.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "fingent-technology"
+  },
+  {
+    "name": "Flatle",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "flatle",
+    "careers_url": "https://flatle.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 2,
+    "slug": "flatle"
+  },
+  {
+    "name": "Happiesta",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "happiesta",
+    "careers_url": "https://happiesta.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "happiesta"
+  },
+  {
+    "name": "Homeshop18.com",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "homeshop18",
+    "careers_url": "https://homeshop18.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "homeshop18-com"
+  },
+  {
+    "name": "HereNow",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "herenow",
+    "careers_url": "https://herenow.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 4,
+    "slug": "herenow"
+  },
+  {
+    "name": "Hachi Labs, Inc.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "gohachi",
+    "careers_url": "https://gohachi.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "hachi-labs-inc"
+  },
+  {
+    "name": "Itutor",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "itutor",
+    "careers_url": "https://itutor.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 2,
+    "slug": "itutor"
+  },
+  {
+    "name": "HappyFactory",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "happyfactory",
+    "careers_url": "https://happyfactory.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 160,
+    "slug": "happyfactory"
+  },
+  {
+    "name": "Longtail",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "longtail",
+    "careers_url": "https://longtail.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "longtail"
+  },
+  {
+    "name": "Monau",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "monau",
+    "careers_url": "https://monau.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "monau"
+  },
+  {
+    "name": "MyFitFuel",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "myfitfuel",
+    "careers_url": "https://myfitfuel.hire.trakstar.com/",
+    "india_fresh": 8,
+    "total_jobs": 8,
+    "slug": "myfitfuel"
+  },
+  {
+    "name": "No",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "nital",
+    "careers_url": "https://nital.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "no"
+  },
+  {
+    "name": "Oddup",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "oddup",
+    "careers_url": "https://oddup.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 4,
+    "slug": "oddup"
+  },
+  {
+    "name": "Orios",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "orios",
+    "careers_url": "https://orios.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "orios"
+  },
+  {
+    "name": "Phoenixdavs",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "phoenixdavs",
+    "careers_url": "https://phoenixdavs.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "phoenixdavs"
+  },
+  {
+    "name": "Playzio",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "playzio",
+    "careers_url": "https://playzio.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "playzio"
+  },
+  {
+    "name": "PBL India",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "pblindia",
+    "careers_url": "https://pblindia.hire.trakstar.com/",
+    "india_fresh": 6,
+    "total_jobs": 6,
+    "slug": "pbl-india"
+  },
+  {
+    "name": "Phone Warrior Pvt. Ltd.",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "phonewarrior",
+    "careers_url": "https://phonewarrior.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "phone-warrior-pvt-ltd"
+  },
+  {
+    "name": "PopuTrust, LLC",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "poputrust",
+    "careers_url": "https://poputrust.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 4,
+    "slug": "poputrust-llc"
+  },
+  {
+    "name": "Prescience",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "prescience",
+    "careers_url": "https://prescience.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "prescience"
+  },
+  {
+    "name": "Quick Brown Fox",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "quickbrownfox",
+    "careers_url": "https://quickbrownfox.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "quick-brown-fox"
+  },
+  {
+    "name": "Qyk",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "qykapp",
+    "careers_url": "https://qykapp.hire.trakstar.com/",
+    "india_fresh": 7,
+    "total_jobs": 7,
+    "slug": "qyk"
+  },
+  {
+    "name": "Rayonbox",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "rayonbox",
+    "careers_url": "https://rayonbox.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "rayonbox"
+  },
+  {
+    "name": "Realtycompass",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "realtycompass",
+    "careers_url": "https://realtycompass.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "realtycompass"
+  },
+  {
+    "name": "Rideraven",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "rideraven",
+    "careers_url": "https://rideraven.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "rideraven"
+  },
+  {
+    "name": "R.S.Consultants",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "rsconsulting",
+    "careers_url": "https://rsconsulting.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "r-s-consultants"
+  },
+  {
+    "name": "Rankworld",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "rankworld",
+    "careers_url": "https://rankworld.hire.trakstar.com/",
+    "india_fresh": 6,
+    "total_jobs": 6,
+    "slug": "rankworld"
+  },
+  {
+    "name": "Scanova",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "scanova",
+    "careers_url": "https://scanova.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "scanova"
+  },
+  {
+    "name": "Taskbob",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "taskbob2015",
+    "careers_url": "https://taskbob2015.hire.trakstar.com/",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "taskbob"
+  },
+  {
+    "name": "Testbass",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "testbass",
+    "careers_url": "https://testbass.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "testbass"
+  },
+  {
+    "name": "Teaxpress Pvt Ltd",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "teaxpress",
+    "careers_url": "https://teaxpress.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "teaxpress-pvt-ltd"
+  },
+  {
+    "name": "Tripshelf",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "tripshelf",
+    "careers_url": "https://tripshelf.hire.trakstar.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "tripshelf"
+  },
+  {
+    "name": "turbolab",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "turbolab",
+    "careers_url": "https://turbolab.hire.trakstar.com/",
+    "india_fresh": 8,
+    "total_jobs": 8,
+    "slug": "turbolab"
+  },
+  {
+    "name": "DiscountPandit.com",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "vavia",
+    "careers_url": "https://vavia.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "discountpandit-com"
+  },
+  {
+    "name": "TS Imagine",
+    "ats_type": "recruiterbox",
+    "ats_board_token": "tsimagine",
+    "careers_url": "https://tsimagine.hire.trakstar.com/",
+    "india_fresh": 1,
+    "total_jobs": 24,
+    "slug": "ts-imagine"
+  },
+  {
+    "name": "activpayroll",
+    "ats_type": "pinpoint",
+    "ats_board_token": "activpayroll",
+    "careers_url": "https://activpayroll.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 11,
+    "slug": "activpayroll"
+  },
+  {
+    "name": "adm-Indicia",
+    "ats_type": "pinpoint",
+    "ats_board_token": "admgroup",
+    "careers_url": "https://admgroup.pinpointhq.com/",
+    "india_fresh": 6,
+    "total_jobs": 40,
+    "slug": "adm-indicia"
+  },
+  {
+    "name": "Algomarketing®",
+    "ats_type": "pinpoint",
+    "ats_board_token": "algomarketing",
+    "careers_url": "https://algomarketing.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 26,
+    "slug": "algomarketing"
+  },
+  {
+    "name": "American Campus Communities",
+    "ats_type": "pinpoint",
+    "ats_board_token": "americancampus",
+    "careers_url": "https://americancampus.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 69,
+    "slug": "american-campus-communities"
+  },
+  {
+    "name": "Align Technology",
+    "ats_type": "pinpoint",
+    "ats_board_token": "jobs-aligntech",
+    "careers_url": "https://jobs-aligntech.pinpointhq.com/",
+    "india_fresh": 39,
+    "total_jobs": 245,
+    "slug": "align-technology"
+  },
+  {
+    "name": "Anthesis Group",
+    "ats_type": "pinpoint",
+    "ats_board_token": "anthesisgroup",
+    "careers_url": "https://anthesisgroup.pinpointhq.com/",
+    "india_fresh": 5,
+    "total_jobs": 45,
+    "slug": "anthesis-group"
+  },
+  {
+    "name": "Aurora Energy Research",
+    "ats_type": "pinpoint",
+    "ats_board_token": "auroraer",
+    "careers_url": "https://auroraer.pinpointhq.com/",
+    "india_fresh": 5,
+    "total_jobs": 75,
+    "slug": "aurora-energy-research"
+  },
+  {
+    "name": "Big Happy",
+    "ats_type": "pinpoint",
+    "ats_board_token": "bighappy",
+    "careers_url": "https://bighappy.pinpointhq.com/",
+    "india_fresh": 6,
+    "total_jobs": 7,
+    "slug": "big-happy"
+  },
+  {
+    "name": "CFRA Research",
+    "ats_type": "pinpoint",
+    "ats_board_token": "cfra",
+    "careers_url": "https://cfra.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 3,
+    "slug": "cfra-research"
+  },
+  {
+    "name": "Contego",
+    "ats_type": "pinpoint",
+    "ats_board_token": "contegosearch",
+    "careers_url": "https://contegosearch.pinpointhq.com/",
+    "india_fresh": 4,
+    "total_jobs": 27,
+    "slug": "contego"
+  },
+  {
+    "name": "DAZN",
+    "ats_type": "pinpoint",
+    "ats_board_token": "dazn",
+    "careers_url": "https://dazn.pinpointhq.com/",
+    "india_fresh": 11,
+    "total_jobs": 57,
+    "slug": "dazn"
+  },
+  {
+    "name": "Davies",
+    "ats_type": "pinpoint",
+    "ats_board_token": "davies",
+    "careers_url": "https://davies.pinpointhq.com/",
+    "india_fresh": 39,
+    "total_jobs": 265,
+    "slug": "davies"
+  },
+  {
+    "name": "Ebiquity",
+    "ats_type": "pinpoint",
+    "ats_board_token": "ebiquity",
+    "careers_url": "https://ebiquity.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 10,
+    "slug": "ebiquity"
+  },
+  {
+    "name": "Eptura",
+    "ats_type": "pinpoint",
+    "ats_board_token": "eptura",
+    "careers_url": "https://eptura.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 4,
+    "slug": "eptura"
+  },
+  {
+    "name": "Flatirons Solutions",
+    "ats_type": "pinpoint",
+    "ats_board_token": "flatironssolutions",
+    "careers_url": "https://flatironssolutions.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 7,
+    "slug": "flatirons-solutions"
+  },
+  {
+    "name": "Fortify Health",
+    "ats_type": "pinpoint",
+    "ats_board_token": "fortifyhealth",
+    "careers_url": "https://fortifyhealth.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "fortify-health"
+  },
+  {
+    "name": "Forescout",
+    "ats_type": "pinpoint",
+    "ats_board_token": "forescout",
+    "careers_url": "https://forescout.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 4,
+    "slug": "forescout"
+  },
+  {
+    "name": "Forterro",
+    "ats_type": "pinpoint",
+    "ats_board_token": "forterro",
+    "careers_url": "https://forterro.pinpointhq.com/",
+    "india_fresh": 21,
+    "total_jobs": 68,
+    "slug": "forterro"
+  },
+  {
+    "name": "Franklin Electric",
+    "ats_type": "pinpoint",
+    "ats_board_token": "franklin-electric",
+    "careers_url": "https://franklin-electric.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 95,
+    "slug": "franklin-electric"
+  },
+  {
+    "name": "Galbraith's Landscaping & Lawn Care",
+    "ats_type": "pinpoint",
+    "ats_board_token": "galbraithsinc",
+    "careers_url": "https://galbraithsinc.pinpointhq.com/",
+    "india_fresh": 4,
+    "total_jobs": 4,
+    "slug": "galbraith-s-landscaping-lawn-care"
+  },
+  {
+    "name": "GLORY",
+    "ats_type": "pinpoint",
+    "ats_board_token": "gloryglobal",
+    "careers_url": "https://gloryglobal.pinpointhq.com/",
+    "india_fresh": 3,
+    "total_jobs": 77,
+    "slug": "glory"
+  },
+  {
+    "name": "Group O",
+    "ats_type": "pinpoint",
+    "ats_board_token": "groupo",
+    "careers_url": "https://groupo.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 19,
+    "slug": "group-o"
+  },
+  {
+    "name": "Hazelcast",
+    "ats_type": "pinpoint",
+    "ats_board_token": "hazelcast",
+    "careers_url": "https://hazelcast.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 4,
+    "slug": "hazelcast"
+  },
+  {
+    "name": "Hiver",
+    "ats_type": "pinpoint",
+    "ats_board_token": "hiverhq",
+    "careers_url": "https://hiverhq.pinpointhq.com/",
+    "india_fresh": 6,
+    "total_jobs": 8,
+    "slug": "hiver"
+  },
+  {
+    "name": "Human8",
+    "ats_type": "pinpoint",
+    "ats_board_token": "wearehuman8",
+    "careers_url": "https://wearehuman8.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 10,
+    "slug": "human8"
+  },
+  {
+    "name": "Holland America Line & Seabourn",
+    "ats_type": "pinpoint",
+    "ats_board_token": "hollandamericagroup",
+    "careers_url": "https://hollandamericagroup.pinpointhq.com/",
+    "india_fresh": 18,
+    "total_jobs": 161,
+    "slug": "holland-america-line-seabourn"
+  },
+  {
+    "name": "inDrive",
+    "ats_type": "pinpoint",
+    "ats_board_token": "indrive",
+    "careers_url": "https://indrive.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 182,
+    "slug": "indrive"
+  },
+  {
+    "name": "Infor",
+    "ats_type": "pinpoint",
+    "ats_board_token": "infor",
+    "careers_url": "https://infor.pinpointhq.com/",
+    "india_fresh": 71,
+    "total_jobs": 245,
+    "slug": "infor"
+  },
+  {
+    "name": "Lead Exposure Elimination Project",
+    "ats_type": "pinpoint",
+    "ats_board_token": "leadelimination",
+    "careers_url": "https://leadelimination.pinpointhq.com/",
+    "india_fresh": 5,
+    "total_jobs": 5,
+    "slug": "lead-exposure-elimination-project"
+  },
+  {
+    "name": "Join Parachute",
+    "ats_type": "pinpoint",
+    "ats_board_token": "joinparachute",
+    "careers_url": "https://joinparachute.pinpointhq.com/",
+    "india_fresh": 25,
+    "total_jobs": 488,
+    "slug": "join-parachute"
+  },
+  {
+    "name": "Lingoda",
+    "ats_type": "pinpoint",
+    "ats_board_token": "lingoda",
+    "careers_url": "https://lingoda.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 23,
+    "slug": "lingoda"
+  },
+  {
+    "name": "Mimeo.Inc",
+    "ats_type": "pinpoint",
+    "ats_board_token": "mimeo-in",
+    "careers_url": "https://mimeo-in.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "mimeo-inc"
+  },
+  {
+    "name": "Neptune Retail Solutions",
+    "ats_type": "pinpoint",
+    "ats_board_token": "neptuneretailsolutions",
+    "careers_url": "https://neptuneretailsolutions.pinpointhq.com/",
+    "india_fresh": 9,
+    "total_jobs": 271,
+    "slug": "neptune-retail-solutions"
+  },
+  {
+    "name": "ParentPay Group",
+    "ats_type": "pinpoint",
+    "ats_board_token": "parentpaygroup",
+    "careers_url": "https://parentpaygroup.pinpointhq.com/",
+    "india_fresh": 3,
+    "total_jobs": 3,
+    "slug": "parentpay-group"
+  },
+  {
+    "name": "Oxford International Education Group",
+    "ats_type": "pinpoint",
+    "ats_board_token": "oxfordinternational",
+    "careers_url": "https://oxfordinternational.pinpointhq.com/",
+    "india_fresh": 6,
+    "total_jobs": 23,
+    "slug": "oxford-international-education-group"
+  },
+  {
+    "name": "Princess Cruises",
+    "ats_type": "pinpoint",
+    "ats_board_token": "princesscruises",
+    "careers_url": "https://princesscruises.pinpointhq.com/",
+    "india_fresh": 38,
+    "total_jobs": 383,
+    "slug": "princess-cruises"
+  },
+  {
+    "name": "RWDI",
+    "ats_type": "pinpoint",
+    "ats_board_token": "rwdi",
+    "careers_url": "https://rwdi.pinpointhq.com/",
+    "india_fresh": 6,
+    "total_jobs": 38,
+    "slug": "rwdi"
+  },
+  {
+    "name": "Scorpio",
+    "ats_type": "pinpoint",
+    "ats_board_token": "scorpiogroup",
+    "careers_url": "https://scorpiogroup.pinpointhq.com/",
+    "india_fresh": 3,
+    "total_jobs": 43,
+    "slug": "scorpio"
+  },
+  {
+    "name": "Scan-Group",
+    "ats_type": "pinpoint",
+    "ats_board_token": "scan-group",
+    "careers_url": "https://scan-group.pinpointhq.com/",
+    "india_fresh": 11,
+    "total_jobs": 56,
+    "slug": "scan-group"
+  },
+  {
+    "name": "Snap Analytics",
+    "ats_type": "pinpoint",
+    "ats_board_token": "snapanalytics",
+    "careers_url": "https://snapanalytics.pinpointhq.com/",
+    "india_fresh": 4,
+    "total_jobs": 5,
+    "slug": "snap-analytics"
+  },
+  {
+    "name": "Surgo Health",
+    "ats_type": "pinpoint",
+    "ats_board_token": "surgohealth",
+    "careers_url": "https://surgohealth.pinpointhq.com/",
+    "india_fresh": 1,
+    "total_jobs": 14,
+    "slug": "surgo-health"
+  },
+  {
+    "name": "Tenstorrent",
+    "ats_type": "pinpoint",
+    "ats_board_token": "tenstorrent",
+    "careers_url": "https://tenstorrent.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 4,
+    "slug": "tenstorrent"
+  },
+  {
+    "name": "Sun King",
+    "ats_type": "pinpoint",
+    "ats_board_token": "sunking",
+    "careers_url": "https://sunking.pinpointhq.com/",
+    "india_fresh": 21,
+    "total_jobs": 191,
+    "slug": "sun-king"
+  },
+  {
+    "name": "The BAM Companies",
+    "ats_type": "pinpoint",
+    "ats_board_token": "thebamcompanies",
+    "careers_url": "https://thebamcompanies.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 4,
+    "slug": "the-bam-companies"
+  },
+  {
+    "name": "TraceLink",
+    "ats_type": "pinpoint",
+    "ats_board_token": "tracelink",
+    "careers_url": "https://tracelink.pinpointhq.com/",
+    "india_fresh": 2,
+    "total_jobs": 4,
+    "slug": "tracelink"
+  },
+  {
+    "name": "Trading Technologies",
+    "ats_type": "pinpoint",
+    "ats_board_token": "tradingtechnologies",
+    "careers_url": "https://tradingtechnologies.pinpointhq.com/",
+    "india_fresh": 12,
+    "total_jobs": 34,
+    "slug": "trading-technologies"
+  },
+  {
+    "name": "Vena Solutions",
+    "ats_type": "pinpoint",
+    "ats_board_token": "vena",
+    "careers_url": "https://vena.pinpointhq.com/",
+    "india_fresh": 6,
+    "total_jobs": 20,
+    "slug": "vena-solutions"
+  },
+  {
+    "name": "Utilities One",
+    "ats_type": "pinpoint",
+    "ats_board_token": "utilitiesone",
+    "careers_url": "https://utilitiesone.pinpointhq.com/",
+    "india_fresh": 7,
+    "total_jobs": 140,
+    "slug": "utilities-one"
+  },
+  {
+    "name": "Burjline Builders",
+    "ats_type": "teamtailor",
+    "ats_board_token": "abdulrauf1-1741255834",
+    "careers_url": "https://abdulrauf1-1741255834.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 100,
+    "slug": "burjline-builders"
+  },
+  {
+    "name": "Adform",
+    "ats_type": "teamtailor",
+    "ats_board_token": "adform",
+    "careers_url": "https://adform.teamtailor.com/jobs",
+    "india_fresh": 5,
+    "total_jobs": 24,
+    "slug": "adform"
+  },
+  {
+    "name": "Applied Computing",
+    "ats_type": "teamtailor",
+    "ats_board_token": "appliedcomputing",
+    "careers_url": "https://appliedcomputing.teamtailor.com/jobs",
+    "india_fresh": 4,
+    "total_jobs": 5,
+    "slug": "applied-computing"
+  },
+  {
+    "name": "HugoHub",
+    "ats_type": "teamtailor",
+    "ats_board_token": "atlasconsolidatedpteltd",
+    "careers_url": "https://atlasconsolidatedpteltd.teamtailor.com/jobs",
+    "india_fresh": 6,
+    "total_jobs": 6,
+    "slug": "hugohub"
+  },
+  {
+    "name": "Autoliv Group",
+    "ats_type": "teamtailor",
+    "ats_board_token": "autolivgroup",
+    "careers_url": "https://autolivgroup.teamtailor.com/jobs",
+    "india_fresh": 26,
+    "total_jobs": 100,
+    "slug": "autoliv-group"
+  },
+  {
+    "name": "BearingPoint India",
+    "ats_type": "teamtailor",
+    "ats_board_token": "bearingpointindia",
+    "careers_url": "https://bearingpointindia.teamtailor.com/jobs",
+    "india_fresh": 23,
+    "total_jobs": 23,
+    "slug": "bearingpoint-india"
+  },
+  {
+    "name": "Biotage",
+    "ats_type": "teamtailor",
+    "ats_board_token": "biotage-1708019070",
+    "careers_url": "https://biotage-1708019070.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 25,
+    "slug": "biotage"
+  },
+  {
+    "name": "Bernhard Schulte Shipmanagement",
+    "ats_type": "teamtailor",
+    "ats_board_token": "bsm-bsm-cruise",
+    "careers_url": "https://bsm-bsm-cruise.teamtailor.com/jobs",
+    "india_fresh": 4,
+    "total_jobs": 10,
+    "slug": "bernhard-schulte-shipmanagement"
+  },
+  {
+    "name": "CarCutter",
+    "ats_type": "teamtailor",
+    "ats_board_token": "carcutter",
+    "careers_url": "https://carcutter.teamtailor.com/jobs",
+    "india_fresh": 3,
+    "total_jobs": 7,
+    "slug": "carcutter"
+  },
+  {
+    "name": "Chalhoub Group",
+    "ats_type": "teamtailor",
+    "ats_board_token": "chalhoubgroup",
+    "careers_url": "https://chalhoubgroup.teamtailor.com/jobs",
+    "india_fresh": 16,
+    "total_jobs": 100,
+    "slug": "chalhoub-group"
+  },
+  {
+    "name": "ClearRoute",
+    "ats_type": "teamtailor",
+    "ats_board_token": "clearroute",
+    "careers_url": "https://clearroute.teamtailor.com/jobs",
+    "india_fresh": 5,
+    "total_jobs": 25,
+    "slug": "clearroute"
+  },
+  {
+    "name": "Creditspring",
+    "ats_type": "teamtailor",
+    "ats_board_token": "creditspring",
+    "careers_url": "https://creditspring.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 2,
+    "slug": "creditspring"
+  },
+  {
+    "name": "David Kennedy Recruitment",
+    "ats_type": "teamtailor",
+    "ats_board_token": "davidkennedyrecruitment",
+    "careers_url": "https://davidkennedyrecruitment.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 100,
+    "slug": "david-kennedy-recruitment"
+  },
+  {
+    "name": "DrDoctor",
+    "ats_type": "teamtailor",
+    "ats_board_token": "drdoctor",
+    "careers_url": "https://drdoctor.teamtailor.com/jobs",
+    "india_fresh": 2,
+    "total_jobs": 2,
+    "slug": "drdoctor"
+  },
+  {
+    "name": "ELSA",
+    "ats_type": "teamtailor",
+    "ats_board_token": "elsa",
+    "careers_url": "https://elsa.teamtailor.com/jobs",
+    "india_fresh": 3,
+    "total_jobs": 7,
+    "slug": "elsa"
+  },
+  {
+    "name": "Eurasia",
+    "ats_type": "teamtailor",
+    "ats_board_token": "eurasia",
+    "careers_url": "https://eurasia.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 1,
+    "slug": "eurasia"
+  },
+  {
+    "name": "Etraveli Group",
+    "ats_type": "teamtailor",
+    "ats_board_token": "etraveligroup",
+    "careers_url": "https://etraveligroup.teamtailor.com/jobs",
+    "india_fresh": 14,
+    "total_jobs": 40,
+    "slug": "etraveli-group"
+  },
+  {
+    "name": "EWOR GmbH",
+    "ats_type": "teamtailor",
+    "ats_board_token": "eworgmbh",
+    "careers_url": "https://eworgmbh.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 100,
+    "slug": "ewor-gmbh"
+  },
+  {
+    "name": "Fortray Global Services Ltd",
+    "ats_type": "teamtailor",
+    "ats_board_token": "fortrayglobalservices",
+    "careers_url": "https://fortrayglobalservices.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 56,
+    "slug": "fortray-global-services-ltd"
+  },
+  {
+    "name": "Geomiq",
+    "ats_type": "teamtailor",
+    "ats_board_token": "geomiq",
+    "careers_url": "https://geomiq.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 10,
+    "slug": "geomiq"
+  },
+  {
+    "name": "Gravitee",
+    "ats_type": "teamtailor",
+    "ats_board_token": "graviteetopcoltd",
+    "careers_url": "https://graviteetopcoltd.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 27,
+    "slug": "gravitee"
+  },
+  {
+    "name": "goFLUENT",
+    "ats_type": "teamtailor",
+    "ats_board_token": "gofluentjobs-1737148459",
+    "careers_url": "https://gofluentjobs-1737148459.teamtailor.com/jobs",
+    "india_fresh": 4,
+    "total_jobs": 100,
+    "slug": "gofluent"
+  },
+  {
+    "name": "group.one",
+    "ats_type": "teamtailor",
+    "ats_board_token": "groupone",
+    "careers_url": "https://groupone.teamtailor.com/jobs",
+    "india_fresh": 8,
+    "total_jobs": 47,
+    "slug": "group-one"
+  },
+  {
+    "name": "Global University Systems (GUS)",
+    "ats_type": "teamtailor",
+    "ats_board_token": "gusglobaluniversitysystems",
+    "careers_url": "https://gusglobaluniversitysystems.teamtailor.com/jobs",
+    "india_fresh": 2,
+    "total_jobs": 42,
+    "slug": "global-university-systems-gus"
+  },
+  {
+    "name": "Hirsch Bedner Associates",
+    "ats_type": "teamtailor",
+    "ats_board_token": "hirschbednerassociates",
+    "careers_url": "https://hirschbednerassociates.teamtailor.com/jobs",
+    "india_fresh": 3,
+    "total_jobs": 38,
+    "slug": "hirsch-bedner-associates"
+  },
+  {
+    "name": "Indigo Research",
+    "ats_type": "teamtailor",
+    "ats_board_token": "indigoresearch",
+    "careers_url": "https://indigoresearch.teamtailor.com/jobs",
+    "india_fresh": 2,
+    "total_jobs": 6,
+    "slug": "indigo-research"
+  },
+  {
+    "name": "ITP Media Group",
+    "ats_type": "teamtailor",
+    "ats_board_token": "itpmediagroup",
+    "careers_url": "https://itpmediagroup.teamtailor.com/jobs",
+    "india_fresh": 8,
+    "total_jobs": 91,
+    "slug": "itp-media-group"
+  },
+  {
+    "name": "ISS International SpA",
+    "ats_type": "teamtailor",
+    "ats_board_token": "issinternational",
+    "careers_url": "https://issinternational.teamtailor.com/jobs",
+    "india_fresh": 5,
+    "total_jobs": 58,
+    "slug": "iss-international-spa"
+  },
+  {
+    "name": "Keyrus UK",
+    "ats_type": "teamtailor",
+    "ats_board_token": "keyrusuk",
+    "careers_url": "https://keyrusuk.teamtailor.com/jobs",
+    "india_fresh": 1,
+    "total_jobs": 5,
+    "slug": "keyrus-uk"
+  },
+  {
+    "name": "Knauf Group",
+    "ats_type": "teamtailor",
+    "ats_board_token": "knaufgroup",
+    "careers_url": "https://knaufgroup.teamtailor.com/jobs",
+    "india_fresh": 3,
+    "total_jobs": 100,
+    "slug": "knauf-group"
+  },
+  {
+    "name": "Cuculus",
+    "ats_type": "personio",
+    "ats_board_token": "cuculus-gmbh",
+    "careers_url": "https://cuculus-gmbh.jobs.personio.com/",
+    "india_fresh": 3,
+    "total_jobs": 9,
+    "slug": "cuculus"
+  },
+  {
+    "name": "Evorait",
+    "ats_type": "personio",
+    "ats_board_token": "evorait",
+    "careers_url": "https://evorait.jobs.personio.com/",
+    "india_fresh": 2,
+    "total_jobs": 31,
+    "slug": "evorait"
+  },
+  {
+    "name": "FSC",
+    "ats_type": "personio",
+    "ats_board_token": "fsc",
+    "careers_url": "https://fsc.jobs.personio.com/",
+    "india_fresh": 1,
+    "total_jobs": 5,
+    "slug": "fsc"
+  },
+  {
+    "name": "Fairphone",
+    "ats_type": "personio",
+    "ats_board_token": "fairphone",
+    "careers_url": "https://fairphone.jobs.personio.com/",
+    "india_fresh": 1,
+    "total_jobs": 11,
+    "slug": "fairphone"
+  }
+]

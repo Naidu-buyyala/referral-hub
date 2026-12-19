@@ -122,7 +122,7 @@ def _row_to_job_card(
 @companies_router.get("", response_model=list[CompanyPublicOut])
 async def list_companies(
     search: str | None = Query(default=None, description="Search companies by name or slug"),
-    limit: int = Query(default=50, ge=1, le=2000),
+    limit: int = Query(default=50, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
     has_active_jobs: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),

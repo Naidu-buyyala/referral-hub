@@ -11,8 +11,8 @@ from app.fetchers.utils import (
     normalize_workplace_type,
     parse_date_to_iso,
     request_with_retry,
-    strip_html,
 )
+from app.services.job_description_hydrator import clean_html_preserving_formatting
 from app.schemas.job import RawJobPosting
 
 
@@ -75,11 +75,9 @@ class AshbyATSAdapter(BaseJobFetcher):
             if not ext_id:
                 continue
 
-            description = str(
-                item.get("descriptionPlain")
-                or strip_html(item.get("descriptionHtml"))
-                or ""
-            ).strip()
+            description = clean_html_preserving_formatting(
+                str(item.get("descriptionPlain") or item.get("descriptionHtml") or "")
+            )
             dept = str(item.get("department") or item.get("team") or "").strip()
 
             locs = normalize_india_locations(candidate_locs, filter_to_india=True)
@@ -95,7 +93,7 @@ class AshbyATSAdapter(BaseJobFetcher):
                     external_job_id=ext_id,
                     company_name=self.company_name,
                     title=title,
-                    description=f"{dept}\n{description}".strip()[:6000] if description or dept else None,
+                    description=f"{dept}\n{description}".strip()[:12000] if description or dept else None,
                     locations=locs or ["India"],
                     workplace_type=workplace,
                     apply_url=apply_url,

@@ -17,6 +17,7 @@ from app.config.companies_registry import (
     load_companies_registry,
 )
 from app.db.models import Company, Job
+from app.fetchers.diagnostics import resolve_canonical_ats
 from app.fetchers.experience_parser import extract_experience_range
 from app.fetchers.location_filter import is_india_or_india_remote
 from app.fetchers.walkin_parser import classify_walkin_category, extract_walkin_details
@@ -206,7 +207,7 @@ def normalize_raw_job(
         external_job_id=raw.external_job_id.strip(),
         company_name=raw.company_name.strip(),
         title=raw.title.strip(),
-        description=raw.description.strip()[:6000] if raw.description else None,
+        description=raw.description.strip()[:12000] if raw.description else None,
         normalized_role=normalized_role,
         seniority_level=parsed_exp.seniority_level,
         locations=norm_locations,
@@ -255,32 +256,15 @@ async def sync_registry_to_db(session: AsyncSession) -> int:
             continue
         seen_names.add(name_key)
         seen_slugs.add(slug_key)
+        canon_ats_type, canon_ats_slug = resolve_canonical_ats(cfg)
         entries.append(
             {
                 "name": cfg.name.strip(),
                 "slug": cfg.slug.strip(),
                 "logo_url": cfg.logo_url,
                 "career_portal_url": cfg.career_portal_url,
-                "ats_type": (
-                    "amazon"
-                    if cfg.slug == "amazon"
-                    else (
-                        "workday"
-                        if cfg.stage_a_provider == "workday" and cfg.ats_type == "ai_scout"
-                        else cfg.ats_type
-                    )
-                ),
-                "ats_slug": (
-                    "amazon"
-                    if cfg.slug == "amazon"
-                    else (
-                        f"{cfg.stage_a_config.get('tenant')}/{cfg.stage_a_config.get('site')}"
-                        if cfg.stage_a_provider == "workday"
-                        and cfg.stage_a_config.get("tenant")
-                        and cfg.stage_a_config.get("site")
-                        else cfg.ats_board_token
-                    )
-                ),
+                "ats_type": canon_ats_type,
+                "ats_slug": canon_ats_slug,
                 "is_active": cfg.active,
             }
         )
@@ -307,9 +291,16 @@ async def sync_registry_to_db(session: AsyncSession) -> int:
                 match.logo_url = item["logo_url"]
             if item["career_portal_url"]:
                 match.career_portal_url = item["career_portal_url"]
-            if not match.ats_type and item.get("ats_type"):
+            if item.get("ats_type") and (
+                not match.ats_type
+                or (match.ats_type == "ai_scout" and item["ats_type"] != "ai_scout")
+                or (item["ats_type"] in {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "zwayam", "zohorecruit", "recruitee", "rippling", "bamboohr", "successfactors", "manatal", "gem", "recruiterbox", "pinpoint", "teamtailor", "personio", "atlassian", "amazon", "workday"} and match.ats_type != item["ats_type"])
+            ):
                 match.ats_type = str(item["ats_type"])[:30]
-            if not match.ats_slug and item.get("ats_slug"):
+            if item.get("ats_slug") and (
+                not match.ats_slug
+                or match.ats_slug != item["ats_slug"]
+            ):
                 match.ats_slug = str(item["ats_slug"])[:255]
             match.is_active = bool(item["is_active"])
         else:

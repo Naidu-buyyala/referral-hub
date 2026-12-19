@@ -11,8 +11,8 @@ from app.fetchers.utils import (
     normalize_workplace_type,
     parse_date_to_iso,
     request_with_retry,
-    strip_html,
 )
+from app.services.job_description_hydrator import clean_html_preserving_formatting
 from app.schemas.job import RawJobPosting
 
 
@@ -68,9 +68,11 @@ class LeverATSAdapter(BaseJobFetcher):
             if not ext_id:
                 continue
 
-            desc_plain = str(item.get("descriptionPlain") or strip_html(item.get("description")) or "")
+            desc_plain = clean_html_preserving_formatting(
+                str(item.get("descriptionPlain") or item.get("description") or "")
+            )
             lists_text = "\n".join(
-                f"{lst.get('text', '')}: {strip_html(lst.get('content'))}"
+                f"{lst.get('text', '')}: {clean_html_preserving_formatting(lst.get('content'))}"
                 for lst in (item.get("lists") or [])
                 if isinstance(lst, dict)
             )
@@ -91,7 +93,7 @@ class LeverATSAdapter(BaseJobFetcher):
                     external_job_id=ext_id,
                     company_name=self.company_name,
                     title=title,
-                    description=full_desc[:6000] if full_desc else None,
+                    description=full_desc[:12000] if full_desc else None,
                     locations=locs or ["India"],
                     workplace_type=workplace,
                     apply_url=apply_url,

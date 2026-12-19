@@ -224,7 +224,7 @@ export default function VerifiedJobsPage({
     async function loadMeta() {
       try {
         const [cRes, fRes] = await Promise.all([
-          fetch(apiUrl("/api/v1/companies?limit=1000&has_active_jobs=true")),
+          fetch(apiUrl("/api/v1/companies?limit=5000&has_active_jobs=true")),
           fetch(apiUrl(`/api/v1/jobs/facets?posted_within_days=${postedWithinDays}`)),
         ]);
         if (cRes.ok && active) {

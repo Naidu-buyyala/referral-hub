@@ -79,13 +79,16 @@ def is_placeholder_description(text: str | None) -> bool:
 
 
 def is_truncated_teaser_description(job: Job) -> bool:
-    """Return True for placeholder descriptions OR Zwayam's 300-char truncated teasers."""
+    """Return True for placeholder descriptions OR Zwayam / Zoho Recruit truncated teasers."""
     if is_placeholder_description(job.description):
         return True
     url = (job.apply_url or "").lower()
-    desc_len = len((job.description or "").strip())
-    if "/jobview/" in url and desc_len <= 350:
+    desc = (job.description or "").strip()
+    if "/jobview/" in url and len(desc) <= 350:
         return True
+    if "zohorecruit" in url or "careers.zohocorp.com" in url:
+        if desc.endswith("...") and len(desc) <= 260:
+            return True
     return False
 
 
@@ -513,6 +516,43 @@ async def _hydrate_zwayam(
     return ""
 
 
+async def _hydrate_zohorecruit(
+    client: httpx.AsyncClient,
+    job: Job,
+    board_token: str | None,
+    headers: dict[str, str],
+) -> str:
+    host = ""
+    pagename = "Careers"
+    if board_token and "|" in board_token:
+        host, pagename = [p.strip() for p in board_token.split("|", 1)]
+    elif board_token:
+        host = board_token.strip()
+    else:
+        parsed = urlparse(job.apply_url or "")
+        host = (parsed.netloc or "").strip()
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) >= 2 and parts[0].lower() == "jobs":
+            pagename = parts[1]
+    ext_id = (job.external_job_id or "").strip()
+    if not host or not ext_id:
+        return ""
+    detail_url = f"https://{host}/recruit/v2/public/Job_Openings/{ext_id}?pagename={pagename}"
+    try:
+        r = await client.get(detail_url, headers={**headers, "Accept": "application/json"})
+        if r.status_code != 200:
+            return ""
+        items = (r.json() or {}).get("data") or []
+        if isinstance(items, list) and items and isinstance(items[0], dict):
+            raw_desc = str(items[0].get("Job_Description") or "")
+            cleaned = clean_html_preserving_formatting(raw_desc)
+            if not is_placeholder_description(cleaned):
+                return cleaned
+    except Exception as exc:
+        logger.debug("Zoho Recruit hydration failed (%s): %s", ext_id, exc)
+    return ""
+
+
 async def _hydrate_generic_html(
     client: httpx.AsyncClient,
     url: str,
@@ -599,6 +639,8 @@ async def fetch_hydrated_description_text(
             text = await _hydrate_workday(client, job, headers)
         elif "/jobview/" in low_url or ats_type == "zwayam":
             text = await _hydrate_zwayam(client, job, board_token, headers)
+        elif "zohorecruit" in low_url or "careers.zohocorp.com" in low_url or ats_type == "zohorecruit":
+            text = await _hydrate_zohorecruit(client, job, board_token, headers)
 
         if is_placeholder_description(text) and apply_url and "greenhouse.io" not in low_url:
             html_text = await _hydrate_generic_html(client, apply_url, headers)
