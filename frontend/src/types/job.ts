@@ -134,6 +134,8 @@ export interface CandidateProfileOut {
   total_experience_years: number;
   current_location: string | null;
   preferred_locations: string[];
+  current_salary_lpa?: number | null;
+  expected_salary_lpa?: number | null;
   skills: string[];
   linkedin_url: string | null;
   github_url: string | null;
@@ -151,6 +153,8 @@ export interface CandidateProfileUpdate {
   total_experience_years: number;
   current_location: string | null;
   preferred_locations: string[];
+  current_salary_lpa?: number | null;
+  expected_salary_lpa?: number | null;
   skills: string[];
   linkedin_url: string | null;
   github_url: string | null;
@@ -330,6 +334,10 @@ export interface ReferralRequestOut {
   matched_skills: string[];
   missing_skills: string[];
   fee_amount_inr: number;
+  referrer_payout_inr?: number;
+  ats_verified?: boolean;
+  job_resume_id?: string | null;
+  skip_reason?: string | null;
   expires_at: string | null;
   remaining_seconds: number | null;
   claimed_at: string | null;

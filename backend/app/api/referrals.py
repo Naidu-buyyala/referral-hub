@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config.companies_registry import COMPANIES_BY_SLUG
+from app.api.deps import require_non_admin_user
 from app.core.config import get_settings
 from app.core.security import get_current_user
 from app.db.models import (
@@ -224,6 +225,14 @@ def _serialize_referral(
         matched_skills=list(req.matched_skills or []),
         missing_skills=list(req.missing_skills or []),
         fee_amount_inr=req.fee_amount_inr,
+        referrer_payout_inr=(
+            150 if (req.fee_amount_inr or 0) >= 199
+            else 110 if (req.fee_amount_inr or 0) >= 149
+            else 70
+        ),
+        ats_verified=bool(getattr(req, "_ats_verified", False)),
+        job_resume_id=req.job_resume_id,
+        skip_reason=req.skip_reason,
         expires_at=req.expires_at,
         remaining_seconds=_compute_remaining_seconds(req),
         claimed_at=req.claimed_at,
@@ -291,7 +300,7 @@ async def _build_match_preview(
         missing_skills=match.missing_skills,
         summary_reason=match.summary_reason,
         verified_referrers_count=ref_count,
-        fee_amount_inr=settings.referral_fee_inr,
+        fee_amount_inr=int(getattr(company, "referral_fee_inr", None) or settings.referral_fee_inr),
         default_pitch=default_pitch,
     )
 
@@ -566,7 +575,7 @@ async def _ensure_no_duplicate_active_request(
 @router.post("/create-order", response_model=CreateOrderResponse, status_code=status.HTTP_201_CREATED)
 async def create_referral_order(
     payload: CreateOrderRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_non_admin_user),
     db: AsyncSession = Depends(get_db),
 ) -> CreateOrderResponse:
     """Create a pending referral request + escrow payment order (Razorpay or dev_sandbox)."""
@@ -604,10 +613,57 @@ async def create_referral_order(
     )
 
     match = compute_match_score(profile, job)
-    fee_inr = settings.referral_fee_inr
+    from app.services.pro_service import tier_pricing
+
+    tier_fee, _ = tier_pricing(getattr(company, "tier", "standard"))
+    fee_inr = int(getattr(company, "referral_fee_inr", None) or tier_fee)
     snap_path, snap_text = _resolve_user_resume_snapshot(
         current_user, profile, payload.resume_url
     )
+
+    # If candidate attached a tailored JobResume, render & snapshot THAT exact template PDF (e.g. Modern Tech)
+    attached_jr_id: UUID | None = None
+    if payload.job_resume_id:
+        from app.db.models import JobResume
+        from app.services.pro_service import generate_ats_pdf_bytes
+
+        jr = (
+            await db.execute(
+                select(JobResume).where(
+                    JobResume.id == payload.job_resume_id,
+                    JobResume.user_id == current_user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if jr is not None:
+            attached_jr_id = jr.id
+            try:
+                tpl = (jr.template_id or "classic").strip().lower()
+                if tpl not in ("classic", "modern", "executive", "market"):
+                    tpl = "classic"
+                pdf_bytes = generate_ats_pdf_bytes(
+                    current_user,
+                    job,
+                    company.name,
+                    jr.tailored_sections or {},
+                    template_id=tpl,
+                    highlight_additions=False,
+                )
+                RESUMES_DIR.mkdir(parents=True, exist_ok=True)
+                tailored_filename = f"{current_user.id}_tailored_{jr.id.hex[:10]}_{tpl}.pdf"
+                tailored_path = RESUMES_DIR / tailored_filename
+                tailored_path.write_bytes(pdf_bytes)
+                snap_path = str(tailored_path)
+                secs = jr.tailored_sections or {}
+                snap_text = "\n".join(
+                    [
+                        str(secs.get("summary") or ""),
+                        ", ".join(str(s) for s in (secs.get("skills_flat") or [])),
+                        "\n".join(str(b) for b in (secs.get("experience_bullets") or [])),
+                    ]
+                ).strip() or snap_text
+            except Exception:
+                pass
 
     ref_req = ReferralRequest(
         job_id=job.id,
@@ -621,6 +677,7 @@ async def create_referral_order(
         missing_skills=match.missing_skills,
         resume_file_path=snap_path,
         resume_extracted_text=snap_text,
+        job_resume_id=attached_jr_id,
         fee_amount_inr=fee_inr,
     )
     db.add(ref_req)
@@ -856,7 +913,7 @@ async def confirm_apple_iap_payment(
 @router.post("/pay-with-wallet", response_model=ReferralRequestOut)
 async def pay_with_wallet_credits(
     payload: PayWithWalletRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_non_admin_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReferralRequestOut:
     """Redeem ReferHub wallet_credits_inr for an existing pending order or new job request."""
@@ -894,6 +951,7 @@ async def pay_with_wallet_credits(
                 candidate_pitch=payload.candidate_pitch,
                 endorsement_pitch=payload.endorsement_pitch,
                 resume_url=payload.resume_url,
+                job_resume_id=payload.job_resume_id,
             ),
             current_user=current_user,
             db=db,
@@ -1003,13 +1061,28 @@ async def list_referrer_inbox(
         .order_by(*order_clauses)
     )
     rows = (await db.execute(stmt)).scalars().all()
+    attached_ids = [r.job_resume_id for r in rows if r.job_resume_id is not None]
+    verified_ids: set[UUID] = set()
+    if attached_ids:
+        from app.db.models import JobResume
+        vr = (
+            await db.execute(
+                select(JobResume.id).where(
+                    JobResume.id.in_(attached_ids),
+                    JobResume.tailored_score >= 90,
+                )
+            )
+        ).scalars().all()
+        verified_ids = set(vr)
+    for r in rows:
+        setattr(r, "_ats_verified", bool(r.job_resume_id and r.job_resume_id in verified_ids))
     return [_serialize_referral(req, include_candidate=True, include_referrer=True) for req in rows]
 
 
 @router.post("/{request_id}/claim", response_model=ReferralRequestOut)
 async def claim_referral_request(
     request_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_non_admin_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReferralRequestOut:
     """Atomically claim an open referral request for the verified referrer's company."""

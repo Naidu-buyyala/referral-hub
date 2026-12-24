@@ -46,8 +46,8 @@ ATS_SUPPORTED_TYPES = frozenset(
 )
 
 _LOCALE_SEGMENT_RE = re.compile(r"^[a-z]{2}(?:-[A-Za-z]{2})?$")
-# Cap per-company HTTP timeout strictly at 10s so broken portals fail fast
-_HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+# Allow up to 20s per-company HTTP read timeout so large boards (Bosch, Visa, ZohoRecruit) succeed reliably
+_HTTP_TIMEOUT = httpx.Timeout(20.0, connect=6.0)
 _DEFAULT_CONCURRENCY = 5
 
 
@@ -354,6 +354,8 @@ async def _fetch_smartrecruiters_jobs(
     sem: asyncio.Semaphore,
     *,
     limit: int = 500,
+    known_external_ids: set[str] | None = None,
+    fast_bulk: bool = False,
 ) -> AdapterFetchOutcome:
     base_url = f"https://api.smartrecruiters.com/v1/companies/{ats_slug}/postings"
 
@@ -372,7 +374,7 @@ async def _fetch_smartrecruiters_jobs(
                 base_url,
                 headers=DEFAULT_HEADERS,
                 params=params,
-                max_retries=1,
+                max_retries=0 if fast_bulk else 1,
                 timeout=_HTTP_TIMEOUT,
             )
             payload = resp.json() or {}
@@ -401,7 +403,9 @@ async def _fetch_smartrecruiters_jobs(
         return matched, scanned
 
     matched_items, total_global = await _scan(use_country_filter=True)
-    if not matched_items:
+    # In fast_bulk mode, trust SmartRecruiters' native lowercase `country=in` filter
+    # instead of re-scanning 500 global postings on non-India boards (causes timeouts).
+    if not matched_items and not fast_bulk:
         matched_items, total_global_all = await _scan(use_country_filter=False)
         total_global = max(total_global, total_global_all)
 
@@ -415,29 +419,33 @@ async def _fetch_smartrecruiters_jobs(
         description = ""
         apply_url = f"https://jobs.smartrecruiters.com/{ats_slug}/{ext_id}"
 
-        async with sem:
-            try:
-                detail_resp = await request_with_retry(
-                    client,
-                    "GET",
-                    detail_url,
-                    headers=DEFAULT_HEADERS,
-                    max_retries=0,
-                    timeout=_HTTP_TIMEOUT,
-                )
-                data = detail_resp.json() or {}
-                sections = (data.get("jobAd") or {}).get("sections") or {}
-                parts = [
-                    strip_html((sections.get(key) or {}).get("text"))
-                    for key in ("jobDescription", "qualifications", "additionalInformation")
-                    if isinstance(sections.get(key), dict)
-                ]
-                description = "\n\n".join(p for p in parts if p).strip()
-                posting_url = str(data.get("postingUrl") or data.get("applyUrl") or "").strip()
-                if posting_url.startswith("http"):
-                    apply_url = posting_url
-            except Exception:
-                description = ""
+        # Delta speedup: skip detail HTTP fetch in fast_bulk mode or for already-active job IDs
+        if fast_bulk or (known_external_ids and ext_id in known_external_ids):
+            pass
+        else:
+            async with sem:
+                try:
+                    detail_resp = await request_with_retry(
+                        client,
+                        "GET",
+                        detail_url,
+                        headers=DEFAULT_HEADERS,
+                        max_retries=0,
+                        timeout=_HTTP_TIMEOUT,
+                    )
+                    data = detail_resp.json() or {}
+                    sections = (data.get("jobAd") or {}).get("sections") or {}
+                    parts = [
+                        strip_html((sections.get(key) or {}).get("text"))
+                        for key in ("jobDescription", "qualifications", "additionalInformation")
+                        if isinstance(sections.get(key), dict)
+                    ]
+                    description = "\n\n".join(p for p in parts if p).strip()
+                    posting_url = str(data.get("postingUrl") or data.get("applyUrl") or "").strip()
+                    if posting_url.startswith("http"):
+                        apply_url = posting_url
+                except Exception:
+                    description = ""
 
         loc_obj = item.get("location") or {}
         city = str(loc_obj.get("city") or "").strip()
@@ -554,6 +562,8 @@ async def _fetch_workday_jobs(
     sem: asyncio.Semaphore,
     *,
     limit: int = 200,
+    known_external_ids: set[str] | None = None,
+    fast_bulk: bool = False,
 ) -> AdapterFetchOutcome:
     host, tenant, site = _parse_workday_coordinates(ats_slug, company.career_portal_url)
     cooling, remaining = is_host_cooling_down(host)
@@ -593,7 +603,7 @@ async def _fetch_workday_jobs(
                     api_url,
                     headers=headers,
                     json=payload,
-                    max_retries=1,
+                    max_retries=0 if fast_bulk else 1,
                     timeout=_HTTP_TIMEOUT,
                 )
             except httpx.HTTPStatusError as exc:
@@ -638,36 +648,40 @@ async def _fetch_workday_jobs(
         description = " | ".join(bullet_fields) if bullet_fields else ""
         detail_locs = [raw_loc] if raw_loc else []
 
-        async with sem:
-            try:
-                detail_url = f"https://{host}/wday/cxs/{tenant}/{site}{ext_path}"
-                detail_resp = await request_with_retry(
-                    client,
-                    "GET",
-                    detail_url,
-                    headers=headers,
-                    max_retries=0,
-                    timeout=_HTTP_TIMEOUT,
-                )
-                detail_data = detail_resp.json() or {}
-                info = detail_data.get("jobPostingInfo") or {}
-                desc_html = info.get("jobDescription") or ""
-                if desc_html:
-                    description = strip_html(desc_html)
-                ext_url = str(info.get("externalUrl") or "").strip()
-                if ext_url.startswith("http"):
-                    apply_url = ext_url
-                loc_detail = str(info.get("location") or "").strip()
-                additional_locs = [
-                    str(x).strip()
-                    for x in (info.get("additionalLocations") or [])
-                    if isinstance(x, str) and x.strip()
-                ]
-                combined_locs = [l for l in [loc_detail, *additional_locs, raw_loc] if l]
-                if combined_locs:
-                    detail_locs = combined_locs
-            except Exception:
-                pass
+        # Delta speedup: skip detail HTTP fetch in fast_bulk mode or for already-active job IDs
+        if fast_bulk or (known_external_ids and ext_id in known_external_ids):
+            pass
+        else:
+            async with sem:
+                try:
+                    detail_url = f"https://{host}/wday/cxs/{tenant}/{site}{ext_path}"
+                    detail_resp = await request_with_retry(
+                        client,
+                        "GET",
+                        detail_url,
+                        headers=headers,
+                        max_retries=0,
+                        timeout=_HTTP_TIMEOUT,
+                    )
+                    detail_data = detail_resp.json() or {}
+                    info = detail_data.get("jobPostingInfo") or {}
+                    desc_html = info.get("jobDescription") or ""
+                    if desc_html:
+                        description = strip_html(desc_html)
+                    ext_url = str(info.get("externalUrl") or "").strip()
+                    if ext_url.startswith("http"):
+                        apply_url = ext_url
+                    loc_detail = str(info.get("location") or "").strip()
+                    additional_locs = [
+                        str(x).strip()
+                        for x in (info.get("additionalLocations") or [])
+                        if isinstance(x, str) and x.strip()
+                    ]
+                    combined_locs = [l for l in [loc_detail, *additional_locs, raw_loc] if l]
+                    if combined_locs:
+                        detail_locs = combined_locs
+                except Exception:
+                    pass
 
         if detail_locs and not any(is_india_location(loc) for loc in detail_locs):
             return None
@@ -962,6 +976,8 @@ async def _fetch_company_postings(
     *,
     client: httpx.AsyncClient,
     limit: int = 500,
+    known_external_ids: set[str] | None = None,
+    fast_bulk: bool = False,
 ) -> tuple[str, str | None, AdapterFetchOutcome]:
     ats_type = (company.ats_type or "").strip().lower()
     ats_slug = (company.ats_slug or "").strip()
@@ -1006,7 +1022,17 @@ async def _fetch_company_postings(
         )
 
     sem = asyncio.Semaphore(_DEFAULT_CONCURRENCY)
-    if ats_type in {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "zwayam", "zohorecruit", "recruitee", "rippling", "bamboohr", "successfactors", "manatal", "gem", "recruiterbox", "pinpoint", "teamtailor", "personio", "atlassian"}:
+    if ats_type == "smartrecruiters" and fast_bulk:
+        outcome = await _fetch_smartrecruiters_jobs(
+            client,
+            company,
+            ats_slug,
+            sem,
+            limit=min(limit, 250),
+            known_external_ids=known_external_ids,
+            fast_bulk=True,
+        )
+    elif ats_type in {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "zwayam", "zohorecruit", "recruitee", "rippling", "bamboohr", "successfactors", "manatal", "gem", "recruiterbox", "pinpoint", "teamtailor", "personio", "atlassian"}:
         from app.fetchers.ats import (
             AshbyATSAdapter,
             AtlassianATSAdapter,
@@ -1049,7 +1075,10 @@ async def _fetch_company_postings(
             "atlassian": (AtlassianATSAdapter, "https://wac-management-service--comp-prd.us-east-1.prod.public.atl-paas.net/release/en/company/careers/all-jobs/composition.json"),
         }
         adapter_cls, endpoint = adapter_map[ats_type]
-        adapter = adapter_cls(_cfg_for(ats_type, ats_slug))
+        if ats_type == "zohorecruit" and fast_bulk:
+            adapter = adapter_cls(_cfg_for(ats_type, ats_slug), hydrate_details=False)
+        else:
+            adapter = adapter_cls(_cfg_for(ats_type, ats_slug))
         postings, india_total = await adapter.fetch_jobs(client, limit=min(limit, 250))
         outcome = AdapterFetchOutcome(
             postings=postings,
@@ -1058,7 +1087,15 @@ async def _fetch_company_postings(
             endpoint_url=endpoint,
         )
     elif ats_type == "workday":
-        outcome = await _fetch_workday_jobs(client, company, ats_slug, sem, limit=min(limit, 200))
+        outcome = await _fetch_workday_jobs(
+            client,
+            company,
+            ats_slug,
+            sem,
+            limit=min(limit, 200),
+            known_external_ids=known_external_ids,
+            fast_bulk=fast_bulk,
+        )
     elif ats_type == "amazon":
         outcome = await _fetch_amazon_jobs(client, company, limit=min(limit, 300))
     else:
@@ -1078,6 +1115,38 @@ async def sync_company_jobs(
     owns_client = client is None
     active_client = client or httpx.AsyncClient(timeout=_HTTP_TIMEOUT, follow_redirects=True)
     now = datetime.now(timezone.utc)
+
+    if (company.ats_type or "").strip().lower() == "ai_scout" and not (company.ats_slug or "").strip():
+        active_cnt = int(company.active_jobs_count or 0)
+        new_status = "success" if active_cnt > 0 else "partial"
+        diag_msg = (
+            "Managed via AI Scout (existing active India jobs preserved)."
+            if active_cnt > 0
+            else "Managed via AI Scout — configure ats_slug to enable direct ATS sync."
+        )
+        company.last_synced_at = now
+        company.last_sync_status = new_status
+        company.last_sync_message = diag_msg
+        await db.commit()
+        await db.refresh(company)
+        if owns_client:
+            await active_client.aclose()
+        return CompanySyncResult(
+            company=company,
+            ats_type="ai_scout",
+            ats_slug=company.ats_slug,
+            jobs_fetched=0,
+            total_global=0,
+            india_matched=active_cnt,
+            date_kept=active_cnt,
+            jobs_added=0,
+            jobs_updated=0,
+            jobs_closed=0,
+            active_jobs_count=active_cnt,
+            last_synced_at=now,
+            last_sync_status=new_status,
+            last_sync_message=diag_msg,
+        )
 
     try:
         resolved_type, resolved_slug, outcome = await _fetch_company_postings(
@@ -1303,3 +1372,609 @@ async def sync_company_jobs(
         last_sync_status=sync_status,
         last_sync_message=sync_message,
     )
+
+
+# ---------------------------------------------------------------------------
+# Parallel, chunked bulk ATS sync engine (shared pool + dual semaphores)
+# ---------------------------------------------------------------------------
+
+BULK_HTTP_LIMITS = httpx.Limits(max_connections=80, max_keepalive_connections=40)
+BULK_HTTP_TIMEOUT = httpx.Timeout(connect=5.0, read=12.0, write=5.0, pool=20.0)
+GLOBAL_BULK_CONCURRENCY = 48
+BULK_CHUNK_SIZE = 100
+BULK_COMPANY_TIMEOUT_S = 20.0
+BULK_WORKDAY_TIMEOUT_S = 30.0
+BULK_EXCLUDED_ATS_TYPES = ("", "manual", "playwright_workday", "scout_indexed", "ai_scout")
+
+PER_ATS_CONCURRENCY: dict[str, int] = {
+    "zohorecruit": 15,
+    "greenhouse": 18,
+    "lever": 10,
+    "smartrecruiters": 10,
+    "ashby": 10,
+    "bamboohr": 10,
+    "rippling": 10,
+    "recruiterbox": 8,
+    "manatal": 8,
+    "successfactors": 6,
+    "pinpoint": 6,
+    "teamtailor": 6,
+    "workday": 3,
+}
+DEFAULT_ATS_CONCURRENCY = 6
+
+_BULK_SYNC_LOCK = asyncio.Lock()
+_BULK_CANCEL_EVENT = asyncio.Event()
+_BULK_SYNC_PROGRESS: dict[str, Any] = {
+    "status": "idle",
+    "total": 0,
+    "processed": 0,
+    "succeeded": 0,
+    "failed": 0,
+    "jobs_upserted": 0,
+    "rate_per_sec": 0.0,
+    "eta_seconds": 0,
+    "active_workers": 0,
+    "duration_ms": 0,
+    "current_chunk": 0,
+    "total_chunks": 0,
+    "current_companies": [],
+    "cancel_requested": False,
+    "started_at": None,
+    "finished_at": None,
+}
+
+
+import json as _json
+from pathlib import Path as _Path
+
+_LAST_BULK_SYNC_PATH = _Path(__file__).resolve().parent.parent.parent / "data" / "last_bulk_sync.json"
+
+
+def _persist_last_bulk_sync(snapshot: dict[str, Any]) -> None:
+    try:
+        _LAST_BULK_SYNC_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _LAST_BULK_SYNC_PATH.write_text(_json.dumps(snapshot, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def get_bulk_sync_progress() -> dict[str, Any]:
+    """Return a snapshot of the current/last bulk ATS sync run (persisted across restarts)."""
+    if _BULK_SYNC_PROGRESS.get("status") == "idle" and _LAST_BULK_SYNC_PATH.is_file():
+        try:
+            saved = _json.loads(_LAST_BULK_SYNC_PATH.read_text(encoding="utf-8"))
+            if isinstance(saved, dict) and saved.get("status") in ("completed", "cancelled", "error"):
+                _BULK_SYNC_PROGRESS.update(saved)
+        except Exception:
+            pass
+    return dict(_BULK_SYNC_PROGRESS)
+
+
+def request_bulk_sync_cancel() -> dict[str, Any]:
+    """Signal the running bulk ATS sync to stop cleanly after the current chunk."""
+    _BULK_CANCEL_EVENT.set()
+    _BULK_SYNC_PROGRESS["cancel_requested"] = True
+    return {"status": "cancelling"}
+
+
+@dataclass(slots=True)
+class _BulkFetchResult:
+    company_id: Any
+    company_name: str
+    ats_type: str
+    ats_slug: str | None
+    ok: bool
+    rows: list[dict[str, Any]]
+    sync_status: str
+    sync_message: str
+    duration_ms: int
+    synced_at: datetime
+
+
+async def _fetch_one_for_bulk(
+    company_snapshot: dict[str, Any],
+    *,
+    client: httpx.AsyncClient,
+    global_sem: asyncio.Semaphore,
+    ats_sems: dict[str, asyncio.Semaphore],
+    limit_per_company: int,
+    now: datetime,
+    today_ist: Any,
+    known_external_ids: set[str] | None = None,
+) -> _BulkFetchResult:
+    import time
+
+    ats_key = (company_snapshot["ats_type"] or "").strip().lower()
+    ats_sem = ats_sems.get(ats_key) or ats_sems["_default"]
+    started = time.perf_counter()
+
+    # Build a lightweight detached Company object for adapter reuse
+    proxy = Company(
+        id=company_snapshot["id"],
+        name=company_snapshot["name"],
+        slug=company_snapshot["slug"],
+        career_portal_url=company_snapshot["career_portal_url"],
+        ats_type=company_snapshot["ats_type"],
+        ats_slug=company_snapshot["ats_slug"],
+    )
+
+    per_company_timeout = (
+        BULK_WORKDAY_TIMEOUT_S if ats_key == "workday" else BULK_COMPANY_TIMEOUT_S
+    )
+
+    async with global_sem:
+        async with ats_sem:
+            try:
+                resolved_type, resolved_slug, outcome = await asyncio.wait_for(
+                    _fetch_company_postings(
+                        proxy,
+                        client=client,
+                        limit=limit_per_company,
+                        known_external_ids=known_external_ids,
+                        fast_bulk=True,
+                    ),
+                    timeout=per_company_timeout,
+                )
+            except asyncio.TimeoutError:
+                return _BulkFetchResult(
+                    company_id=proxy.id,
+                    company_name=proxy.name,
+                    ats_type=ats_key,
+                    ats_slug=proxy.ats_slug,
+                    ok=False,
+                    rows=[],
+                    sync_status="error",
+                    sync_message=f"Timed out (>{int(per_company_timeout)}s)",
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    synced_at=datetime.now(timezone.utc),
+                )
+            except Exception as exc:
+                msg = format_ats_http_error(exc, proxy.career_portal_url or "")
+                return _BulkFetchResult(
+                    company_id=proxy.id,
+                    company_name=proxy.name,
+                    ats_type=ats_key,
+                    ats_slug=proxy.ats_slug,
+                    ok=False,
+                    rows=[],
+                    sync_status="error",
+                    sync_message=msg,
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    synced_at=datetime.now(timezone.utc),
+                )
+
+    rows: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for raw_job in outcome.postings:
+        if raw_job.external_job_id in seen_ids:
+            continue
+        seen_ids.add(raw_job.external_job_id)
+
+        normalized = normalize_raw_job(raw_job)
+        exp_parsed = extract_experience_range(
+            title=raw_job.title,
+            description=raw_job.description,
+            raw_metadata=raw_job.raw_metadata or raw_job.raw_experience_text,
+        )
+        posted_dt = parse_posted_at(normalized.posted_at)
+        is_fresh = not is_stale_posting(posted_dt, now)
+        if (
+            normalized.is_walkin
+            and normalized.walkin_date is not None
+            and normalized.walkin_date < today_ist
+        ):
+            is_fresh = False
+        if not is_fresh:
+            continue
+
+        rows.append(
+            {
+                "company_id": proxy.id,
+                "external_job_id": normalized.external_job_id,
+                "title": normalized.title,
+                "description": normalized.description,
+                "normalized_role": normalized.normalized_role,
+                "seniority_level": normalized.seniority_level,
+                "locations": normalized.city_names or normalized.locations or ["India"],
+                "workplace_type": normalized.workplace_type,
+                "experience_min_years": exp_parsed.min_experience_years,
+                "experience_max_years": exp_parsed.max_experience_years,
+                "experience_label": exp_parsed.experience_label,
+                "skills": normalized.skills,
+                "apply_url": normalized.apply_url,
+                "content_hash": normalized.content_hash,
+                "posted_at": posted_dt,
+                "first_seen_at": now,
+                "last_seen_at": now,
+                "is_active": True,
+                "source_type": "synced_portal",
+                "is_walkin": normalized.is_walkin,
+                "walkin_date": normalized.walkin_date,
+                "walkin_time_slot": normalized.walkin_time_slot,
+                "walkin_venue": normalized.walkin_venue,
+                "walkin_city": normalized.walkin_city,
+                "walkin_documents_required": normalized.walkin_documents_required,
+                "walkin_poc_details": normalized.walkin_poc_details,
+                "walkin_category": normalized.walkin_category,
+                "source_post_url": normalized.source_post_url,
+            }
+        )
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    if rows:
+        status = "success"
+        msg = (
+            f"Fetched {outcome.total_global} jobs; "
+            f"{outcome.india_matched} matched India; "
+            f"{len(rows)} kept after date filter"
+        )
+    else:
+        status = "partial"
+        msg = (
+            f"No active India openings — Fetched {outcome.total_global} jobs; "
+            f"{outcome.india_matched} matched India; "
+            f"0 kept after date filter"
+        )
+
+    return _BulkFetchResult(
+        company_id=proxy.id,
+        company_name=proxy.name,
+        ats_type=resolved_type or ats_key,
+        ats_slug=resolved_slug or proxy.ats_slug,
+        ok=True,
+        rows=rows,
+        sync_status=status,
+        sync_message=msg,
+        duration_ms=duration_ms,
+        synced_at=datetime.now(timezone.utc),
+    )
+
+
+async def run_bulk_ats_sync(
+    *,
+    limit: int | None = None,
+    limit_per_company: int = 250,
+    chunk_size: int = BULK_CHUNK_SIZE,
+    only_ats_types: tuple[str, ...] | None = None,
+    only_failed: bool = False,
+) -> dict[str, Any]:
+    """Safely sync 2,000+ companies in parallel chunks using one shared httpx pool.
+
+    Skips `manual`, `playwright_workday`, and `scout_indexed`. Orders by
+    `last_synced_at ASC NULLS FIRST` so stalest boards run first.
+    Commits each chunk of `chunk_size` (default 50) in a single PostgreSQL transaction.
+    """
+    import time
+    from app.db.session import AsyncSessionLocal
+
+    if _BULK_SYNC_LOCK.locked():
+        return get_bulk_sync_progress()
+
+    async with _BULK_SYNC_LOCK:
+        run_started = time.perf_counter()
+        _BULK_CANCEL_EVENT.clear()
+        started_iso = datetime.now(timezone.utc).isoformat()
+        _BULK_SYNC_PROGRESS.update(
+            {
+                "status": "running",
+                "total": 0,
+                "processed": 0,
+                "succeeded": 0,
+                "failed": 0,
+                "jobs_upserted": 0,
+                "duration_ms": 0,
+                "current_chunk": 0,
+                "total_chunks": 0,
+                "current_companies": [],
+                "cancel_requested": False,
+                "started_at": started_iso,
+                "finished_at": None,
+            }
+        )
+
+        # 1. Load target company snapshots ordered by staleness
+        async with AsyncSessionLocal() as db:
+            stmt = (
+                select(
+                    Company.id,
+                    Company.name,
+                    Company.slug,
+                    Company.career_portal_url,
+                    Company.ats_type,
+                    Company.ats_slug,
+                )
+                .where(
+                    Company.is_active.is_(True),
+                    func.lower(func.coalesce(Company.ats_type, "")).notin_(
+                        BULK_EXCLUDED_ATS_TYPES
+                    ),
+                )
+                .order_by(Company.last_synced_at.asc().nulls_first(), Company.name.asc())
+            )
+            if only_ats_types:
+                stmt = stmt.where(
+                    func.lower(func.coalesce(Company.ats_type, "")).in_(
+                        tuple(t.strip().lower() for t in only_ats_types)
+                    )
+                )
+            if only_failed:
+                stmt = stmt.where(
+                    func.lower(func.coalesce(Company.last_sync_status, "")) == "error"
+                )
+            if limit and limit > 0:
+                stmt = stmt.limit(limit)
+            rows = (await db.execute(stmt)).all()
+
+        snapshots = [
+            {
+                "id": r[0],
+                "name": r[1],
+                "slug": r[2],
+                "career_portal_url": r[3],
+                "ats_type": r[4],
+                "ats_slug": r[5],
+            }
+            for r in rows
+        ]
+        total_chunks = (len(snapshots) + chunk_size - 1) // chunk_size if snapshots else 0
+        _BULK_SYNC_PROGRESS["total"] = len(snapshots)
+        _BULK_SYNC_PROGRESS["total_chunks"] = total_chunks
+
+        # Preload known active external_job_ids across target companies in one fast query
+        known_by_company: dict[Any, set[str]] = {}
+        target_ids = [s["id"] for s in snapshots]
+        if target_ids:
+            async with AsyncSessionLocal() as db:
+                for i in range(0, len(target_ids), 1000):
+                    id_slice = target_ids[i : i + 1000]
+                    known_rows = (
+                        await db.execute(
+                            select(Job.company_id, Job.external_job_id).where(
+                                Job.company_id.in_(id_slice),
+                                Job.is_active.is_(True),
+                            )
+                        )
+                    ).all()
+                    for cid, ext_id in known_rows:
+                        known_by_company.setdefault(cid, set()).add(ext_id)
+
+        global_sem = asyncio.Semaphore(GLOBAL_BULK_CONCURRENCY)
+        ats_sems: dict[str, asyncio.Semaphore] = {
+            ats: asyncio.Semaphore(cap) for ats, cap in PER_ATS_CONCURRENCY.items()
+        }
+        ats_sems["_default"] = asyncio.Semaphore(DEFAULT_ATS_CONCURRENCY)
+
+        work_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        for snap in snapshots:
+            work_queue.put_nowait(snap)
+
+        flush_lock = asyncio.Lock()
+        flush_buffer: list[tuple[dict[str, Any], _BulkFetchResult | BaseException]] = []
+        flush_event = asyncio.Event()
+        workers_done = asyncio.Event()
+        active_names: set[str] = set()
+        processed = 0
+        succeeded = 0
+        failed = 0
+        total_upserted = 0
+        cancelled = False
+
+        def _update_rate_progress() -> None:
+            elapsed_ms = int((time.perf_counter() - run_started) * 1000)
+            elapsed_s = max(0.001, elapsed_ms / 1000.0)
+            rate = processed / elapsed_s
+            remaining = max(0, len(snapshots) - processed)
+            eta_s = int(remaining / rate) if rate > 0.01 else 0
+            _BULK_SYNC_PROGRESS.update(
+                {
+                    "processed": processed,
+                    "succeeded": succeeded,
+                    "failed": failed,
+                    "jobs_upserted": total_upserted,
+                    "rate_per_sec": round(rate, 2),
+                    "eta_seconds": eta_s,
+                    "current_chunk": (
+                        min(total_chunks, (processed - 1) // chunk_size + 1)
+                        if processed > 0
+                        else 0
+                    ),
+                    "current_companies": list(active_names)[:3],
+                    "duration_ms": elapsed_ms,
+                }
+            )
+
+        async def _flush_batch(
+            batch_items: list[tuple[dict[str, Any], _BulkFetchResult | BaseException]],
+        ) -> None:
+            nonlocal total_upserted
+            if not batch_items:
+                return
+            flush_now = datetime.now(timezone.utc)
+            chunk_job_rows: list[dict[str, Any]] = []
+            chunk_company_updates: list[dict[str, Any]] = []
+            touched_company_ids: list[Any] = []
+
+            for snap, res in batch_items:
+                if isinstance(res, BaseException):
+                    chunk_company_updates.append(
+                        {
+                            "id": snap["id"],
+                            "last_synced_at": flush_now,
+                            "last_sync_status": "error",
+                            "last_sync_message": format_ats_http_error(
+                                res, snap["career_portal_url"] or ""
+                            )[:500],
+                        }
+                    )
+                    continue
+                if res.rows:
+                    chunk_job_rows.extend(res.rows)
+                    touched_company_ids.append(res.company_id)
+                chunk_company_updates.append(
+                    {
+                        "id": res.company_id,
+                        "last_synced_at": res.synced_at,
+                        "last_sync_status": res.sync_status,
+                        "last_sync_message": res.sync_message[:500],
+                    }
+                )
+
+            async with AsyncSessionLocal() as db:
+                if chunk_job_rows:
+                    for idx in range(0, len(chunk_job_rows), 500):
+                        batch = chunk_job_rows[idx : idx + 500]
+                        insert_stmt = pg_insert(Job).values(batch)
+                        upsert_stmt = insert_stmt.on_conflict_do_update(
+                            constraint="uq_jobs_company_external_id",
+                            set_={
+                                "title": insert_stmt.excluded.title,
+                                "description": func.coalesce(
+                                    insert_stmt.excluded.description,
+                                    Job.description,
+                                ),
+                                "normalized_role": insert_stmt.excluded.normalized_role,
+                                "seniority_level": insert_stmt.excluded.seniority_level,
+                                "locations": insert_stmt.excluded.locations,
+                                "workplace_type": insert_stmt.excluded.workplace_type,
+                                "experience_min_years": insert_stmt.excluded.experience_min_years,
+                                "experience_max_years": insert_stmt.excluded.experience_max_years,
+                                "experience_label": insert_stmt.excluded.experience_label,
+                                "skills": insert_stmt.excluded.skills,
+                                "apply_url": insert_stmt.excluded.apply_url,
+                                "content_hash": insert_stmt.excluded.content_hash,
+                                "posted_at": func.coalesce(
+                                    insert_stmt.excluded.posted_at,
+                                    Job.posted_at,
+                                ),
+                                "last_seen_at": flush_now,
+                                "is_active": True,
+                                "source_type": "synced_portal",
+                            },
+                            where=Job.content_hash.is_distinct_from(
+                                insert_stmt.excluded.content_hash
+                            ),
+                        )
+                        await db.execute(upsert_stmt)
+                    total_upserted += len(chunk_job_rows)
+
+                if touched_company_ids:
+                    counts = (
+                        await db.execute(
+                            select(Job.company_id, func.count(Job.id))
+                            .where(
+                                Job.company_id.in_(touched_company_ids),
+                                Job.is_active.is_(True),
+                            )
+                            .group_by(Job.company_id)
+                        )
+                    ).all()
+                    count_map = {cid: int(cnt) for cid, cnt in counts}
+                    for upd in chunk_company_updates:
+                        if upd["id"] in count_map:
+                            upd["active_jobs_count"] = count_map[upd["id"]]
+
+                for upd in chunk_company_updates:
+                    cid = upd["id"]
+                    vals = {k: v for k, v in upd.items() if k != "id"}
+                    await db.execute(
+                        update(Company).where(Company.id == cid).values(**vals)
+                    )
+                await db.commit()
+
+        async def _db_flusher() -> None:
+            """Dedicated background DB flusher: wakes every 50 companies or every 2.0s."""
+            while True:
+                if workers_done.is_set() and not flush_buffer:
+                    return
+                try:
+                    await asyncio.wait_for(flush_event.wait(), timeout=2.0)
+                except asyncio.TimeoutError:
+                    pass
+                flush_event.clear()
+
+                batch_to_flush: list[tuple[dict[str, Any], _BulkFetchResult | BaseException]] = []
+                async with flush_lock:
+                    if flush_buffer:
+                        batch_to_flush = list(flush_buffer)
+                        flush_buffer.clear()
+                if batch_to_flush:
+                    await _flush_batch(batch_to_flush)
+                    _update_rate_progress()
+
+        try:
+            async with httpx.AsyncClient(
+                limits=BULK_HTTP_LIMITS,
+                timeout=BULK_HTTP_TIMEOUT,
+                follow_redirects=True,
+                headers=DEFAULT_HEADERS,
+            ) as client:
+                flusher_task = asyncio.create_task(_db_flusher())
+
+                async def _worker() -> None:
+                    nonlocal processed, succeeded, failed, cancelled
+                    while True:
+                        if _BULK_CANCEL_EVENT.is_set():
+                            cancelled = True
+                            return
+                        try:
+                            snap = work_queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            return
+
+                        active_names.add(snap["name"])
+                        _BULK_SYNC_PROGRESS["current_companies"] = list(active_names)[:3]
+                        now = datetime.now(timezone.utc)
+                        today_ist = now.astimezone(IST_ZONE).date()
+                        try:
+                            res: _BulkFetchResult | BaseException = await _fetch_one_for_bulk(
+                                snap,
+                                client=client,
+                                global_sem=global_sem,
+                                ats_sems=ats_sems,
+                                limit_per_company=limit_per_company,
+                                now=now,
+                                today_ist=today_ist,
+                                known_external_ids=known_by_company.get(snap["id"]),
+                            )
+                        except BaseException as exc:
+                            res = exc
+                        finally:
+                            active_names.discard(snap["name"])
+
+                        async with flush_lock:
+                            processed += 1
+                            if isinstance(res, BaseException) or not res.ok:
+                                failed += 1
+                            else:
+                                succeeded += 1
+                            flush_buffer.append((snap, res))
+                            if len(flush_buffer) >= chunk_size:
+                                flush_event.set()
+                            _update_rate_progress()
+
+                num_workers = min(GLOBAL_BULK_CONCURRENCY, len(snapshots)) if snapshots else 0
+                _BULK_SYNC_PROGRESS["active_workers"] = num_workers
+                try:
+                    if num_workers > 0:
+                        await asyncio.gather(*(_worker() for _ in range(num_workers)))
+                finally:
+                    _BULK_SYNC_PROGRESS["active_workers"] = 0
+                    workers_done.set()
+                    flush_event.set()
+                    await flusher_task
+                _update_rate_progress()
+
+            _BULK_SYNC_PROGRESS["status"] = "cancelled" if cancelled else "completed"
+            _BULK_SYNC_PROGRESS["current_companies"] = []
+        except Exception as exc:
+            _BULK_SYNC_PROGRESS["status"] = "error"
+            _BULK_SYNC_PROGRESS["last_error"] = str(exc)[:300]
+        finally:
+            _BULK_SYNC_PROGRESS["duration_ms"] = int(
+                (time.perf_counter() - run_started) * 1000
+            )
+            _BULK_SYNC_PROGRESS["finished_at"] = datetime.now(timezone.utc).isoformat()
+            _persist_last_bulk_sync(dict(_BULK_SYNC_PROGRESS))
+
+        return get_bulk_sync_progress()

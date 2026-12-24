@@ -276,7 +276,7 @@ export default function MyReferralsPage({
 
             return (
               <Card key={req.id} padding="lg" className="space-y-5">
-                {/* Top Row: Company + Match + Escrow + Digital SLA Countdown */}
+                {/* Top Row: Company + Escrow + Digital SLA Countdown */}
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -284,9 +284,6 @@ export default function MyReferralsPage({
                       <span className="text-xs font-bold text-slate-900">
                         {req.company_name}
                       </span>
-                      <Badge variant="indigo" className="font-mono tabular-nums">
-                        {req.match_score}% Match
-                      </Badge>
                       {req.payment && (
                         <Badge
                           variant={
@@ -299,7 +296,11 @@ export default function MyReferralsPage({
                           className="font-mono tabular-nums"
                         >
                           <CreditCard className="h-3 w-3" />₹{req.payment.amount_inr} •{" "}
-                          {req.payment.escrow_status}
+                          {req.payment.escrow_status === "released_to_payout"
+                            ? "Payout Released"
+                            : req.payment.escrow_status === "refunded_to_candidate"
+                              ? "Refunded"
+                              : req.payment.escrow_status.replace(/_/g, " ")}
                         </Badge>
                       )}
                     </div>

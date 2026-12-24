@@ -156,8 +156,15 @@ export default function Navbar({
   }, [user, isApprovedReferrer, route, authFetch]);
 
   async function handleModeSwitch(mode: "candidate" | "referrer") {
-    if (!user) return;
+    if (!user) {
+      onNavigate("/login");
+      return;
+    }
     if (mode === "referrer") {
+      if (!isApprovedReferrer) {
+        onNavigate("/referrer/verify");
+        return;
+      }
       if (user.role_mode === "candidate") {
         await switchRoleMode("both").catch(() => {});
       } else if (user.role_mode !== "referrer" && user.role_mode !== "both") {
@@ -168,7 +175,11 @@ export default function Navbar({
       if (user.role_mode === "referrer") {
         await switchRoleMode("both").catch(() => {});
       }
-      onNavigate("/verified-jobs");
+      if (route === "/referrer/inbox" || route === "/referrer/verify") {
+        onNavigate("/my-referrals");
+      } else {
+        onNavigate("/verified-jobs");
+      }
     }
   }
 
@@ -561,38 +572,36 @@ export default function Navbar({
                   </div>
                 )}
               </div>
-              {isApprovedReferrer && (
-                <div
-                  className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5"
-                  role="group"
-                  aria-label="Workspace mode switcher"
+              <div
+                className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5"
+                role="group"
+                aria-label="Workspace mode switcher"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch("candidate")}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
+                    studioMode === "candidate" && route !== "/referrer/verify"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleModeSwitch("candidate")}
-                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
-                      studioMode === "candidate"
-                        ? "bg-white text-slate-900 shadow-xs"
-                        : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    <span className="sm:hidden">Candidate</span>
-                    <span className="hidden sm:inline">Candidate View</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleModeSwitch("referrer")}
-                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
-                      studioMode === "referrer"
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    <span className="sm:hidden">Referrer</span>
-                    <span className="hidden sm:inline">Referrer Studio</span>
-                  </button>
-                </div>
-              )}
+                  <span className="sm:hidden">Candidate</span>
+                  <span className="hidden sm:inline">Candidate View</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch("referrer")}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
+                    studioMode === "referrer" || route === "/referrer/verify"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <span className="sm:hidden">Referrer</span>
+                  <span className="hidden sm:inline">Referrer Studio</span>
+                </button>
+              </div>
 
               <button
                 type="button"

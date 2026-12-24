@@ -315,6 +315,14 @@ export default function ReferrerInboxPage({
                       <div className="flex flex-wrap items-center gap-2">
                         <CompanyLogo companyName={req.company_name} size="sm" />
                         <Badge variant="neutral">{req.normalized_role}</Badge>
+                        {req.ats_verified && (
+                          <Badge variant="emerald">
+                            ATS 90+ Verified
+                          </Badge>
+                        )}
+                        <Badge variant="indigo" className="font-mono">
+                          Earn ₹{req.referrer_payout_inr ?? 70}
+                        </Badge>
                         {req.job_source_type === "candidate_submitted" ? (
                           <Badge variant="indigo" className="font-mono text-[11px]">
                             Direct Job Link • ID: {req.external_job_id || "Custom"}

@@ -42,6 +42,8 @@ class CandidateProfileOut(BaseModel):
     total_experience_years: float = 0.0
     current_location: str | None = None
     preferred_locations: list[str] = Field(default_factory=list)
+    current_salary_lpa: float | None = None
+    expected_salary_lpa: float | None = None
     skills: list[str] = Field(default_factory=list)
     linkedin_url: str | None = None
     github_url: str | None = None
@@ -59,6 +61,8 @@ class CandidateProfileUpdate(BaseModel):
     total_experience_years: float = Field(default=0.0, ge=0.0, le=50.0)
     current_location: str | None = Field(default=None, max_length=120)
     preferred_locations: list[str] = Field(default_factory=list)
+    current_salary_lpa: float | None = Field(default=None, ge=0.0, le=500.0)
+    expected_salary_lpa: float | None = Field(default=None, ge=0.0, le=500.0)
     skills: list[str] = Field(default_factory=list)
     linkedin_url: str | None = Field(default=None, max_length=512)
     github_url: str | None = Field(default=None, max_length=512)

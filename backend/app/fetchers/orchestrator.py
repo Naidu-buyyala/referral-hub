@@ -26,6 +26,7 @@ from app.fetchers.ats import (
     BambooHRATSAdapter,
     GemATSAdapter,
     GreenhouseATSAdapter,
+    KekaATSAdapter,
     LeverATSAdapter,
     ManatalATSAdapter,
     PersonioATSAdapter,
@@ -36,6 +37,7 @@ from app.fetchers.ats import (
     SmartRecruitersATSAdapter,
     SuccessFactorsATSAdapter,
     TeamtailorATSAdapter,
+    UrbanCompanyATSAdapter,
     WorkableATSAdapter,
     ZohoRecruitATSAdapter,
     ZwayamATSAdapter,
@@ -57,9 +59,75 @@ MAX_CONCURRENT_FETCHES = 25
 MAX_RATE_LIMITED_ATS_CONCURRENT = 2
 
 
+class SingleCompanyWAFFetcher(BaseJobFetcher):
+    """On-demand wrapper so single-company Sync invokes Playwright/Scout-Indexed directly."""
+
+    def __init__(self, config: CompanyConfig) -> None:
+        self.config = config
+        self.company_name = config.name
+
+    async def fetch_jobs(
+        self,
+        client: httpx.AsyncClient,
+        limit: int = 25,
+    ) -> tuple[list[Any], int | None]:
+        ats_type = (self.config.ats_type or "").strip().lower()
+        if ats_type == "scout_indexed":
+            from app.services.scout_indexed_sync import fetch_scout_indexed_company
+
+            jobs, tel = await fetch_scout_indexed_company(self.config)
+            self._last_portal_fetched_count = tel.fetched
+            if tel.status == "error" and tel.error_message:
+                raise RuntimeError(tel.error_message)
+            return jobs, tel.total_available
+
+        from playwright.async_api import async_playwright
+        from app.services.playwright_workday_sync import fetch_workday_company_via_playwright
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+            )
+            try:
+                jobs, tel = await fetch_workday_company_via_playwright(
+                    browser, self.config, limit=limit
+                )
+            finally:
+                await browser.close()
+
+        self._last_portal_fetched_count = tel.fetched
+        if tel.status == "error" and tel.error_message:
+            raise RuntimeError(tel.error_message)
+        return jobs, tel.total_available
+
+
+class DeferredWAFFetcher(BaseJobFetcher):
+    """No-op placeholder so fast bulk httpx runs skip Playwright/Scout-Indexed companies cleanly."""
+
+    def __init__(self, config: CompanyConfig, reason: str) -> None:
+        self.config = config
+        self.company_name = config.name
+        self._reason = reason
+
+    async def fetch_jobs(
+        self,
+        client: httpx.AsyncClient,
+        limit: int = 25,
+    ) -> tuple[list[Any], int | None]:
+        self._last_portal_fetched_count = 0
+        self._last_status_override = "partial"
+        self._last_message_override = self._reason
+        return [], 0
+
+
 def build_fetcher(cfg: CompanyConfig) -> BaseJobFetcher:
     """Instantiate the universal public ATS adapter or Hybrid AI Scout for a company."""
     ats_type = (cfg.ats_type or cfg.ats_provider).strip().lower()
+    if ats_type == "playwright_workday":
+        return DeferredWAFFetcher(cfg, "Queued for daily Playwright Workday worker")
+    if ats_type == "scout_indexed":
+        return DeferredWAFFetcher(cfg, "Managed via Scout Search Index")
     if ats_type == "greenhouse":
         return GreenhouseATSAdapter(cfg)
     if ats_type == "lever":
@@ -96,6 +164,10 @@ def build_fetcher(cfg: CompanyConfig) -> BaseJobFetcher:
         return PersonioATSAdapter(cfg)
     if ats_type == "atlassian":
         return AtlassianATSAdapter(cfg)
+    if ats_type == "keka":
+        return KekaATSAdapter(cfg)
+    if ats_type == "urbancompany":
+        return UrbanCompanyATSAdapter(cfg)
     return AIJobScout(cfg)
 
 
@@ -250,7 +322,15 @@ class IngestionOrchestrator:
         async with semaphore:
             is_rate_limited_adapter = isinstance(
                 fetcher,
-                (WorkdayAdapter, SmartRecruitersAdapter, SmartRecruitersATSAdapter, ZwayamATSAdapter, ZohoRecruitATSAdapter),
+                (
+                    WorkdayAdapter,
+                    SmartRecruitersAdapter,
+                    SmartRecruitersATSAdapter,
+                    ZwayamATSAdapter,
+                    ZohoRecruitATSAdapter,
+                    WorkableATSAdapter,
+                    PersonioATSAdapter,
+                ),
             ) or (
                 isinstance(fetcher, AIJobScout)
                 and isinstance(fetcher._stage_a, (WorkdayAdapter, SmartRecruitersAdapter))
@@ -284,7 +364,10 @@ class IngestionOrchestrator:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Unknown company slug '{company_slug}'.",
                 )
-            fetcher = build_fetcher(cfg)
+            if (cfg.ats_type or "").strip().lower() in ("playwright_workday", "scout_indexed"):
+                fetcher = SingleCompanyWAFFetcher(cfg)
+            else:
+                fetcher = build_fetcher(cfg)
             self.fetchers_by_slug[slug_clean] = fetcher
             target_fetchers = [fetcher]
             single_company_name = cfg.name

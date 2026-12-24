@@ -350,10 +350,9 @@ export default function ReferrerVerifyPage({
         </Badge>
       </Card>
 
-      {(inviteRef || companySlug) && !verification && (
+      {!verification && (
         <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs text-indigo-950">
-          <strong>Unlock Company Invite:</strong> Candidates on ReferHub are waiting for verified referrals
-          {companySlug ? ` at ${companySlug}` : ""}. Verify your work email below to unlock referrals and earn ₹399 per fulfilled referral.
+          <strong>Unlock Referrals — Verify as a Referrer:</strong> Register your company below (if your company isn&apos;t listed, choose <strong>Other</strong> and type its name) and verify with your official corporate email. Once approved, you&apos;ll unlock Referrer Studio, receive referral notifications, and earn ₹399 per fulfilled referral.
         </div>
       )}
 

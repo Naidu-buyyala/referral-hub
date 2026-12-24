@@ -16,7 +16,9 @@ from app.schemas.auth import (
 )
 from app.services.profile_service import (
     calculate_completion_percentage,
+    clean_resume_text,
     extract_text_from_pdf,
+    parse_profile_fields_from_resume,
     serialize_profile,
 )
 
@@ -67,6 +69,8 @@ async def update_my_profile(
     profile.preferred_locations = [
         loc.strip() for loc in payload.preferred_locations if loc and loc.strip()
     ]
+    profile.current_salary_lpa = payload.current_salary_lpa
+    profile.expected_salary_lpa = payload.expected_salary_lpa
     profile.skills = list(
         dict.fromkeys(skill.strip() for skill in payload.skills if skill and skill.strip())
     )
@@ -128,7 +132,7 @@ async def upload_resume_pdf(
     dest_path = UPLOADS_DIR / dest_name
     dest_path.write_bytes(content)
 
-    detected_skills = extract_skills(extracted_text, max_skills=15)
+    detected_skills = [clean_resume_text(s) for s in extract_skills(extracted_text, max_skills=15)]
 
     profile = await _get_or_create_profile(db, current_user)
     if save_to_profile:
@@ -156,3 +160,66 @@ async def upload_resume_pdf(
         resume_url=f"/uploads/resumes/{dest_name}",
         saved_to_profile=save_to_profile,
     )
+
+
+@router.post("/autofill-from-resume")
+async def autofill_profile_from_resume(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """One-click auto-fill of candidate profile fields from the already-uploaded PDF resume."""
+    profile = await _get_or_create_profile(db, current_user)
+    if not profile.resume_extracted_text and not profile.resume_file_path:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please upload a PDF resume first.",
+        )
+
+    text = profile.resume_extracted_text or ""
+    if not text and profile.resume_file_path:
+        p = Path(profile.resume_file_path)
+        if p.exists():
+            text = extract_text_from_pdf(p.read_bytes())
+            profile.resume_extracted_text = text
+
+    extracted = parse_profile_fields_from_resume(text)
+    updated_fields: list[str] = []
+
+    full_name = extracted.get("full_name")
+    if isinstance(full_name, str) and len(full_name.strip()) >= 2:
+        current_user.full_name = full_name.strip()[:120]
+        updated_fields.append("full_name")
+
+    for field in (
+        "headline",
+        "current_company",
+        "total_experience_years",
+        "current_location",
+        "linkedin_url",
+        "github_url",
+        "bio_pitch",
+    ):
+        val = extracted.get(field)
+        if val is not None and val != "":
+            setattr(profile, field, val)
+            updated_fields.append(field)
+
+    new_skills = extracted.get("skills")
+    if isinstance(new_skills, list) and new_skills:
+        merged = [clean_resume_text(s) for s in (profile.skills or []) if clean_resume_text(s)]
+        seen = {s.lower() for s in merged}
+        for s in new_skills:
+            if isinstance(s, str) and s.lower() not in seen:
+                merged.append(s)
+                seen.add(s.lower())
+        profile.skills = merged
+        updated_fields.append("skills")
+
+    profile.completion_percentage = calculate_completion_percentage(profile)
+    await db.commit()
+    await db.refresh(profile)
+
+    return {
+        "profile": serialize_profile(profile),
+        "updated_fields": updated_fields,
+    }

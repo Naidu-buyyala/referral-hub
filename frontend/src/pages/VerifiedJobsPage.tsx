@@ -14,6 +14,7 @@ import {
   Filter,
   Link2,
   Loader2,
+  Lock,
   MapPin,
   MessageSquareText,
   Plus,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import CompanyInsightsPanel from "../components/CompanyInsightsPanel";
 import CustomJobRequestModal from "../components/CustomJobRequestModal";
+import ProUpgradeModal from "../components/ProUpgradeModal";
 import RequestReferralModal from "../components/RequestReferralModal";
 import {
   Badge,
@@ -144,15 +146,45 @@ export default function VerifiedJobsPage({
     const params = new URLSearchParams(window.location.search);
     return params.getAll("companies").filter(Boolean);
   });
-  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
-  const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
-  const [selectedWorkplaces, setSelectedWorkplaces] = useState<string[]>([]);
-  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
-  const [selectedExpPreset, setSelectedExpPreset] = useState<string | null>(null);
-  const [shortlistOnly, setShortlistOnly] = useState(false);
-  const [postedWithinDays, setPostedWithinDays] = useState<30 | 60>(30);
-  const [sortBy, setSortBy] = useState<SortByOption>("newest");
-  const [page, setPage] = useState(1);
+  const [selectedRoles, setSelectedRoles] = useState<string[]>(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return p.getAll("roles").filter(Boolean);
+  });
+  const [selectedLocations, setSelectedLocations] = useState<string[]>(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return p.getAll("locations").filter(Boolean);
+  });
+  const [selectedWorkplaces, setSelectedWorkplaces] = useState<string[]>(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return p.getAll("workplace_type").filter(Boolean);
+  });
+  const [selectedSkills, setSelectedSkills] = useState<string[]>(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return p.getAll("skills").filter(Boolean);
+  });
+  const [selectedExpPreset, setSelectedExpPreset] = useState<string | null>(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return p.get("exp") || null;
+  });
+  const [shortlistOnly, setShortlistOnly] = useState(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return p.get("shortlist") === "true";
+  });
+  const [isPro, setIsPro] = useState(false);
+  const [proModalOpen, setProModalOpen] = useState(false);
+  const [postedWithinDays, setPostedWithinDays] = useState<30 | 60>(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return p.get("days") === "60" ? 60 : 30;
+  });
+  const [sortBy, setSortBy] = useState<SortByOption>(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    return (p.get("sort") as SortByOption) || "newest";
+  });
+  const [page, setPage] = useState(() => {
+    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
+    const num = Number(p.get("page") || 1);
+    return Number.isFinite(num) && num >= 1 ? num : 1;
+  });
   const [companyFilterQuery, setCompanyFilterQuery] = useState("");
   const [cityFilterQuery, setCityFilterQuery] = useState("");
 
@@ -162,6 +194,24 @@ export default function VerifiedJobsPage({
   const [jobsData, setJobsData] = useState<PaginatedJobsResponse | null>(null);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setIsPro(false);
+      setShortlistOnly(false);
+      return;
+    }
+    let active = true;
+    authFetch("/api/v1/subscriptions/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d) setIsPro(Boolean(d.is_pro));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user, authFetch]);
 
   const [detailJob, setDetailJob] = useState<JobDetailOut | null>(null);
   const [detailTab, setDetailTab] = useState<"details" | "insights">("details");
@@ -204,7 +254,46 @@ export default function VerifiedJobsPage({
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  // Persist active filters to URL query string (replaceState) & sessionStorage
   useEffect(() => {
+    const sp = new URLSearchParams();
+    if (debouncedQuery) sp.set("q", debouncedQuery);
+    selectedCompanies.forEach((c) => sp.append("companies", c));
+    selectedRoles.forEach((r) => sp.append("roles", r));
+    selectedLocations.forEach((l) => sp.append("locations", l));
+    selectedWorkplaces.forEach((w) => sp.append("workplace_type", w));
+    selectedSkills.forEach((s) => sp.append("skills", s));
+    if (selectedExpPreset) sp.set("exp", selectedExpPreset);
+    if (shortlistOnly) sp.set("shortlist", "true");
+    if (postedWithinDays !== 30) sp.set("days", String(postedWithinDays));
+    if (sortBy !== "newest") sp.set("sort", sortBy);
+    if (page > 1) sp.set("page", String(page));
+    const qs = sp.toString();
+    sessionStorage.setItem("referhub_jobs_filters", qs);
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState({}, "", nextUrl);
+    }
+  }, [
+    debouncedQuery,
+    selectedCompanies,
+    selectedRoles,
+    selectedLocations,
+    selectedWorkplaces,
+    selectedSkills,
+    selectedExpPreset,
+    shortlistOnly,
+    postedWithinDays,
+    sortBy,
+    page,
+  ]);
+
+  const filtersMountedRef = useRef(false);
+  useEffect(() => {
+    if (!filtersMountedRef.current) {
+      filtersMountedRef.current = true;
+      return;
+    }
     setPage(1);
   }, [
     debouncedQuery,
@@ -311,20 +400,32 @@ export default function VerifiedJobsPage({
         params.set("page", String(page));
         params.set("page_size", "50");
 
-        const res = user
-          ? await authFetch(`/api/v1/jobs?${params.toString()}`, {
-              signal: controller.signal,
-            })
-          : await fetch(apiUrl(`/api/v1/jobs?${params.toString()}`), {
-              signal: controller.signal,
-            });
+        const fetchJobsOnce = () =>
+          user
+            ? authFetch(`/api/v1/jobs?${params.toString()}`, {
+                signal: controller.signal,
+              })
+            : fetch(apiUrl(`/api/v1/jobs?${params.toString()}`), {
+                signal: controller.signal,
+              });
+        let res = await fetchJobsOnce();
+        if (
+          !res.ok &&
+          (res.status === 500 || res.status === 502 || res.status === 503) &&
+          !controller.signal.aborted
+        ) {
+          await new Promise((r) => setTimeout(r, 1200));
+          res = await fetchJobsOnce();
+        }
         if (!res.ok) {
           let detail = `HTTP ${res.status} while fetching jobs`;
           try {
             const errJson = await res.json();
             if (errJson?.detail) detail = String(errJson.detail);
           } catch {
-            // ignore non-json error
+            if (res.status === 500 || res.status === 502 || res.status === 503) {
+              detail = "Backend API is restarting or unavailable (port 8000). Please try again in a few seconds.";
+            }
           }
           throw new Error(detail);
         }
@@ -635,16 +736,36 @@ export default function VerifiedJobsPage({
                   onNavigate("/login");
                   return;
                 }
+                if (!isPro) {
+                  setProModalOpen(true);
+                  return;
+                }
                 setShortlistOnly((prev) => !prev);
               }}
+              title={
+                isPro
+                  ? "Filter jobs matching your resume"
+                  : "Upgrade to ReferHub Pro (₹49/mo) to unlock Resume Shortlist"
+              }
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                shortlistOnly
-                  ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
-                  : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                !isPro
+                  ? "border-slate-200 bg-slate-100 text-slate-500 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                  : shortlistOnly
+                    ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              {isPro ? (
+                <Sparkles className="h-3.5 w-3.5" />
+              ) : (
+                <Lock className="h-3.5 w-3.5" />
+              )}
               Resume Shortlist
+              {!isPro && (
+                <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                  Pro
+                </span>
+              )}
             </button>
             <select
               aria-label="Freshness window"
@@ -1294,6 +1415,43 @@ export default function VerifiedJobsPage({
 
                           <button
                             type="button"
+                            onClick={() => {
+                              if (!user) {
+                                onNavigate("/login");
+                                return;
+                              }
+                              if (!isPro) {
+                                setProModalOpen(true);
+                                return;
+                              }
+                              onNavigate(`/jobs/${job.id}/tailor-resume`);
+                            }}
+                            title={
+                              isPro
+                                ? "Edit & tailor your resume for this specific job before requesting a referral"
+                                : "Upgrade to ReferHub Pro (₹49/mo) to tailor your resume for this job"
+                            }
+                            className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                              isPro
+                                ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                                : "border-slate-200 bg-slate-50 text-slate-500 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                            }`}
+                          >
+                            {isPro ? (
+                              <Sparkles className="h-3.5 w-3.5" />
+                            ) : (
+                              <Lock className="h-3.5 w-3.5" />
+                            )}
+                            Tailor Resume
+                            {!isPro && (
+                              <span className="rounded bg-indigo-100 px-1 py-0.5 text-[10px] font-bold text-indigo-700">
+                                Pro
+                              </span>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => openJobDetail(job.id, "details")}
                             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
@@ -1790,6 +1948,36 @@ export default function VerifiedJobsPage({
                 </button>
               )}
 
+              <button
+                type="button"
+                onClick={() => {
+                  if (!user) {
+                    setDetailJob(null);
+                    onNavigate("/login");
+                    return;
+                  }
+                  if (!isPro) {
+                    setProModalOpen(true);
+                    return;
+                  }
+                  const targetId = detailJob.id;
+                  setDetailJob(null);
+                  onNavigate(`/jobs/${targetId}/tailor-resume`);
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+                  isPro
+                    ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                    : "border-slate-200 bg-slate-50 text-slate-500 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                }`}
+              >
+                {isPro ? (
+                  <Sparkles className="h-4 w-4" />
+                ) : (
+                  <Lock className="h-4 w-4" />
+                )}
+                Tailor Resume
+              </button>
+
               <a
                 href={detailJob.apply_url}
                 target="_blank"
@@ -1843,6 +2031,14 @@ export default function VerifiedJobsPage({
           }}
         />
       )}
+      <ProUpgradeModal
+        open={proModalOpen}
+        onClose={() => setProModalOpen(false)}
+        onUpgraded={() => {
+          setIsPro(true);
+          setShortlistOnly(true);
+        }}
+      />
     </div>
   );
 }

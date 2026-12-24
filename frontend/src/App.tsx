@@ -11,6 +11,7 @@ import {
 } from "./components/ui";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
 import AdminOperationsPage from "./pages/AdminOperationsPage";
+import AdminLoginPage from "./pages/AdminLoginPage";
 import AuthPage from "./pages/AuthPages";
 import IngestConsolePage from "./pages/IngestConsolePage";
 import LandingPage from "./pages/LandingPage";
@@ -20,11 +21,13 @@ import ReferralCheckoutPage from "./pages/ReferralCheckoutPage";
 import ReferrerEarningsPage from "./pages/ReferrerEarningsPage";
 import ReferrerInboxPage from "./pages/ReferrerInboxPage";
 import ReferrerVerifyPage from "./pages/ReferrerVerifyPage";
+import ResumeTailorPage from "./pages/ResumeTailorPage";
 import VerifiedJobsPage from "./pages/VerifiedJobsPage";
 import WalkInInterviewsPage from "./pages/WalkInInterviewsPage";
 
 function resolveRoute(pathname: string): AppRoute {
   if (pathname.startsWith("/admin/operations")) return "/admin/operations";
+  if (pathname.startsWith("/admin/login")) return "/admin/login" as AppRoute;
   if (pathname.startsWith("/admin/ingest")) return "/admin/ingest";
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return "/admin";
   if (pathname.startsWith("/referrals/checkout")) return "/referrals/checkout";
@@ -100,6 +103,11 @@ export default function App() {
     }
   }, [route]);
 
+  const tailorMatch =
+    typeof window !== "undefined"
+      ? window.location.pathname.match(/^\/jobs\/([^/]+)\/tailor-resume\/?$/)
+      : null;
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-20 text-slate-900 md:pb-0">
       <Navbar
@@ -110,7 +118,7 @@ export default function App() {
       />
 
       <main>
-        {route === "/" && (
+        {route === "/" && !tailorMatch && (
           <LandingPage
             onExploreJobs={(company) => {
               if (company) setInitialCompanyFilter(company);
@@ -191,22 +199,47 @@ export default function App() {
           </AdminRoute>
         )}
 
+        {(route as string) === "/admin/login" && (
+          <AdminLoginPage
+            onSuccess={() => navigate("/admin/ingest")}
+            onBackToJobs={() => navigate("/verified-jobs")}
+          />
+        )}
+
         {route === "/admin/operations" && (
-          <ProtectedAdminRoute onRedirect={redirectToJobs}>
+          <ProtectedAdminRoute onRedirect={() => navigate("/admin/login" as AppRoute)}>
             <AdminOperationsPage
-              onNavigateToLogin={() => navigate("/login")}
+              onNavigateToLogin={() => navigate("/admin/login" as AppRoute)}
               onNavigateToIngest={() => navigate("/admin/ingest")}
             />
           </ProtectedAdminRoute>
         )}
 
         {route === "/admin/ingest" && (
-          <ProtectedAdminRoute onRedirect={redirectToJobs}>
+          <ProtectedAdminRoute onRedirect={() => navigate("/admin/login" as AppRoute)}>
             <IngestConsolePage />
           </ProtectedAdminRoute>
         )}
 
-        {(route === "/login" || route === "/register") && (
+        {tailorMatch && (
+          <ResumeTailorPage
+            jobId={tailorMatch[1]}
+            onBack={() => navigate("/verified-jobs")}
+            onAttachToCheckout={(jId, jrId, companyName, externalJobId) => {
+              if (companyName && externalJobId) {
+                navigate(
+                  `/referrals/checkout?orgName=${encodeURIComponent(companyName)}&externalJobId=${encodeURIComponent(externalJobId)}&job_resume_id=${encodeURIComponent(jrId)}`
+                );
+              } else {
+                navigate(
+                  `/referrals/checkout?job_id=${encodeURIComponent(jId)}&job_resume_id=${encodeURIComponent(jrId)}`
+                );
+              }
+            }}
+          />
+        )}
+
+        {(route === "/login" || route === "/register") && !tailorMatch && (
           <AuthPage
             mode={route === "/login" ? "login" : "register"}
             onNavigate={(path) => navigate(path)}

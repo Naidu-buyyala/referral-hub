@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +18,7 @@ from app.api.jobs import (
     walkins_router,
 )
 from app.api.payouts import router as payouts_router
+from app.api.pro import router as pro_router
 from app.api.profile import router as profile_router
 from app.api.proofs import router as proofs_router
 from app.api.referrals import router as referrals_router
@@ -117,6 +118,7 @@ app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 app.include_router(auth_router)
 app.include_router(profile_router)
+app.include_router(pro_router)
 app.include_router(referrer_router)
 app.include_router(referrals_router)
 app.include_router(proofs_router)
@@ -138,17 +140,31 @@ async def health_check() -> dict[str, str]:
     return {"status": "ok", "service": f"{settings.app_name} API"}
 
 
-@app.post("/api/v1/ingest/run", response_model=IngestResultPayload)
+@app.post("/api/v1/ingest/run", status_code=202)
 async def run_ingestion(
+    background_tasks: BackgroundTasks,
     limit_per_company: int = Query(default=250, ge=0, le=500),
     mark_missing_inactive: bool | None = Query(default=None),
     company_slug: str | None = Query(default=None),
     _admin: User = Depends(require_admin),
-) -> IngestResultPayload:
-    """Trigger a live fetch across all scoped portals (or one `company_slug`) and upsert into PostgreSQL.
+):
+    """Trigger a non-blocking bulk ATS sync (202 Accepted) or a single-company sync."""
+    from app.services.ats_sync_service import get_bulk_sync_progress, run_bulk_ats_sync
 
-    Pass `limit_per_company=0` to fetch all active India openings from every portal.
-    """
+    if not company_slug:
+        current = get_bulk_sync_progress()
+        if current.get("status") == "running":
+            return {"accepted": False, "already_running": True, **current}
+        background_tasks.add_task(
+            run_bulk_ats_sync,
+            limit_per_company=limit_per_company,
+        )
+        return {
+            "accepted": True,
+            "status": "running",
+            "total": current.get("total", 0),
+        }
+
     return await orchestrator.run_ingestion(
         limit_per_company=limit_per_company,
         mark_missing_inactive=mark_missing_inactive,
@@ -156,9 +172,90 @@ async def run_ingestion(
     )
 
 
-@app.get("/api/v1/ingest/preview", response_model=IngestResultPayload)
+@app.get("/api/v1/ingest/preview")
 async def preview_ingestion(
+    limit: int = Query(default=50, ge=0, le=200),
+    offset: int = Query(default=0, ge=0),
+    include_telemetry: bool = Query(default=False),
     _admin: User = Depends(require_admin),
-) -> IngestResultPayload:
-    """Return latest cached normalized India jobs and per-company telemetry."""
-    return orchestrator.get_preview()
+):
+    """Return a slim, paginated preview (never dumps 70+ MB of full job descriptions)."""
+    payload = orchestrator.get_preview()
+    sliced_jobs = payload.jobs[offset : offset + limit] if limit > 0 else []
+    slim_jobs = [
+        {
+            "external_job_id": j.external_job_id,
+            "company_name": j.company_name,
+            "title": j.title,
+            "normalized_role": j.normalized_role,
+            "locations": j.locations,
+            "workplace_type": j.workplace_type,
+            "experience_label": j.experience_label,
+            "apply_url": j.apply_url,
+            "posted_at": j.posted_at,
+        }
+        for j in sliced_jobs
+    ]
+    return {
+        "last_run_at": payload.last_run_at,
+        "total_jobs": payload.total_jobs,
+        "limit": limit,
+        "offset": offset,
+        "sync_summary": payload.sync_summary.model_dump() if payload.sync_summary else None,
+        "telemetry": (
+            [t.model_dump() for t in payload.telemetry[offset : offset + limit]]
+            if include_telemetry
+            else []
+        ),
+        "jobs": slim_jobs,
+    }
+
+
+@app.post("/api/v1/ingest/waf-sync")
+async def trigger_waf_sync(
+    company_slug: str | None = Query(default=None),
+    mode: str = Query(default="all", description="all | playwright_workday | scout_indexed"),
+    limit_per_company: int = Query(default=200, ge=0, le=500),
+    _admin: User = Depends(require_admin),
+):
+    """On-demand WAF fallback sync for `playwright_workday` and/or `scout_indexed` companies."""
+    from app.config.companies_registry import load_companies_registry
+    from app.services.playwright_workday_sync import sync_playwright_workday_companies
+    from app.services.scout_indexed_sync import sync_scout_indexed_companies
+
+    telemetry_out = []
+    summaries = []
+    slug_clean = company_slug.strip().lower() if company_slug else None
+
+    if slug_clean:
+        cfgs = {c.slug: c for c in load_companies_registry(scope="all_india")}
+        cfg = cfgs.get(slug_clean)
+        if not cfg:
+            raise HTTPException(status_code=404, detail=f"Unknown company slug '{slug_clean}'.")
+        if cfg.ats_type == "scout_indexed":
+            t, s = await sync_scout_indexed_companies(company_slug=slug_clean)
+        else:
+            t, s = await sync_playwright_workday_companies(
+                company_slug=slug_clean, limit_per_company=limit_per_company
+            )
+        telemetry_out.extend(t)
+        if s:
+            summaries.append(s)
+    else:
+        if mode in ("all", "playwright_workday"):
+            t, s = await sync_playwright_workday_companies(limit_per_company=limit_per_company)
+            telemetry_out.extend(t)
+            if s:
+                summaries.append(s)
+        if mode in ("all", "scout_indexed"):
+            t, s = await sync_scout_indexed_companies()
+            telemetry_out.extend(t)
+            if s:
+                summaries.append(s)
+
+    return {
+        "ok": True,
+        "telemetry": [t.model_dump() for t in telemetry_out],
+        "jobs_synced": sum(t.india_matched for t in telemetry_out),
+        "summary": summaries[-1].model_dump() if summaries else None,
+    }

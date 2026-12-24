@@ -45,6 +45,12 @@ class Company(Base):
     )
     last_sync_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
     last_sync_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tier: Mapped[str] = mapped_column(
+        String(20), default="standard", server_default="standard", nullable=False
+    )
+    referral_fee_inr: Mapped[int] = mapped_column(
+        Integer, default=99, server_default="99", nullable=False
+    )
 
     jobs: Mapped[list["Job"]] = relationship(
         "Job", back_populates="company", cascade="all, delete-orphan"
@@ -87,6 +93,7 @@ class Job(Base):
     experience_max_years: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
     experience_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     skills: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    jd_requirements: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     apply_url: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     posted_at: Mapped[datetime | None] = mapped_column(
@@ -163,8 +170,20 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     role_mode: Mapped[str] = mapped_column(String(32), default="candidate", nullable=False)
+    role: Mapped[str] = mapped_column(String(16), default="user", server_default="user", nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     wallet_credits_inr: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    invite_code: Mapped[str | None] = mapped_column(
+        String(24), unique=True, index=True, nullable=True
+    )
+    referred_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    pro_credits_months: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
     is_deleted: Mapped[bool] = mapped_column(
@@ -207,6 +226,8 @@ class CandidateProfile(Base):
     total_experience_years: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     current_location: Mapped[str | None] = mapped_column(String(120), nullable=True)
     preferred_locations: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    current_salary_lpa: Mapped[float | None] = mapped_column(Float, nullable=True)
+    expected_salary_lpa: Mapped[float | None] = mapped_column(Float, nullable=True)
     skills: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     linkedin_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     github_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
@@ -302,7 +323,13 @@ class ReferralRequest(Base):
     missing_skills: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     resume_file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     resume_extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    fee_amount_inr: Mapped[int] = mapped_column(Integer, default=499, nullable=False)
+    job_resume_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("job_resumes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    skip_reason: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    fee_amount_inr: Mapped[int] = mapped_column(Integer, default=99, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True, nullable=True
     )
@@ -734,6 +761,72 @@ class CompanyInsightUpvote(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Subscription(Base):
+    """₹49/month Pro subscription state for candidates."""
+
+    __tablename__ = "subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    plan: Mapped[str] = mapped_column(String(20), default="free", nullable=False)
+    amount_inr: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
+    current_period_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    payment_order_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    payment_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class JobResume(Base):
+    """Job-specific tailored resume, shortlist score, and interview prep (never overwrites master resume)."""
+
+    __tablename__ = "job_resumes"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_job_resumes_user_job"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("jobs.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    base_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    tailored_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    template_id: Mapped[str] = mapped_column(
+        String(20), default="classic", server_default="classic", nullable=False
+    )
+    missing_keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    tailored_sections: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    interview_prep: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
 

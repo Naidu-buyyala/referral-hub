@@ -608,11 +608,30 @@ async def list_jobs(
         exp_lo = max(0, int(math.floor(cand_exp - 1.0))) if cand_exp > 0 else None
         exp_hi = int(math.ceil(cand_exp + 1.0)) if cand_exp > 0 else None
 
+        sql_shortlist_filters = [where_clause]
+        if cand_role != "Other" or (exp_lo is not None and exp_hi is not None):
+            match_clauses = []
+            if cand_role != "Other":
+                match_clauses.append(Job.normalized_role == cand_role)
+            if exp_lo is not None and exp_hi is not None:
+                match_clauses.append(
+                    and_(
+                        Job.experience_min_years.is_not(None),
+                        Job.experience_min_years <= exp_hi,
+                        or_(
+                            Job.experience_max_years.is_(None),
+                            Job.experience_max_years >= exp_lo,
+                        ),
+                    )
+                )
+            sql_shortlist_filters.append(or_(*match_clauses))
+
         candidate_stmt = (
             select(Job, Company)
             .join(Company, Job.company_id == Company.id)
-            .where(where_clause)
+            .where(*sql_shortlist_filters)
             .order_by(*order_clauses)
+            .limit(300)
         )
         all_rows = (await db.execute(candidate_stmt)).all()
         ranked_rows: list[tuple[Job, Company, int, int]] = []
@@ -1071,8 +1090,11 @@ async def lookup_job_for_checkout(
     locs = list(job.locations or ["India"])
     formatted_loc = ", ".join(locs[:3]) + (f" (+{len(locs) - 3} more)" if len(locs) > 3 else "")
 
-    cur_settings = get_settings()
-    referral_fee = round(float(cur_settings.referral_fee_inr), 2)
+    from app.services.pro_service import tier_pricing
+
+    default_tier_fee, _ = tier_pricing(getattr(company, "tier", "standard"))
+    dynamic_fee = int(getattr(company, "referral_fee_inr", None) or default_tier_fee)
+    referral_fee = round(float(dynamic_fee), 2)
     gst_rate = 0.18
     gst_amount = round(referral_fee * gst_rate, 2)
     platform_fee = 0.0

@@ -18,6 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Badge, Card, CompanyLogo, SkeletonCard, useToast } from "../components/ui";
+import ProUpgradeModal from "../components/ProUpgradeModal";
 import { useAuth } from "../context/AuthContext";
 import { apiUrl } from "../services/apiBase";
 import {
@@ -86,6 +87,86 @@ export default function ReferralCheckoutPage({
   const [confirmedRequest, setConfirmedRequest] = useState<ReferralRequestOut | null>(
     null
   );
+  const [shortlistInfo, setShortlistInfo] = useState<{
+    score: number;
+    base_score: number;
+    is_tailored: boolean;
+    fit_label: string;
+    hard_gaps: string[];
+    skills_without_bullet_proof: string[];
+    missing_keyword_count: number;
+    locked: boolean;
+  } | null>(null);
+  const [proModalOpen, setProModalOpen] = useState(false);
+  const [attachedJobResumeId, setAttachedJobResumeId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("job_resume_id")
+  );
+  const [attachedResumeMeta, setAttachedResumeMeta] = useState<{
+    id: string;
+    template_id: "classic" | "modern" | "executive" | "market";
+    tailored_score: number;
+  } | null>(null);
+  const [previewingTailoredPdf, setPreviewingTailoredPdf] = useState(false);
+
+  const TEMPLATE_LABELS: Record<string, string> = {
+    market: "Top Market (FAANG)",
+    classic: "Classic ATS",
+    modern: "Modern Tech",
+    executive: "Compact Executive",
+  };
+
+  useEffect(() => {
+    if (!user || !attachedJobResumeId) {
+      setAttachedResumeMeta(null);
+      return;
+    }
+    let active = true;
+    authFetch(`/api/v1/job-resumes/${attachedJobResumeId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d?.id) {
+          setAttachedResumeMeta({
+            id: String(d.id),
+            template_id: (d.template_id || "classic") as "classic" | "modern" | "executive",
+            tailored_score: Number(d.tailored_score ?? 0),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user, attachedJobResumeId, authFetch]);
+
+  useEffect(() => {
+    if (!user || !job?.id) return;
+    let active = true;
+    authFetch(`/api/v1/jobs/${job.id}/resume-score`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d) {
+          setShortlistInfo({
+            score: Number(d.overall_score ?? d.score ?? 0),
+            base_score: Number(d.base_score ?? d.overall_score ?? d.score ?? 0),
+            is_tailored: Boolean(d.is_tailored),
+            fit_label: String(d.fit_label || ""),
+            hard_gaps: Array.isArray(d.hard_gaps) ? d.hard_gaps.map(String) : [],
+            skills_without_bullet_proof: Array.isArray(d.skills_without_bullet_proof)
+              ? d.skills_without_bullet_proof.map(String)
+              : [],
+            missing_keyword_count: Number(d.missing_keyword_count ?? 0),
+            locked: Boolean(d.locked),
+          });
+          if (d.job_resume_id && !attachedJobResumeId) {
+            setAttachedJobResumeId(String(d.job_resume_id));
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user, job?.id, authFetch]);
 
   useEffect(() => {
     const syncFromUrl = () => {
@@ -94,6 +175,7 @@ export default function ReferralCheckoutPage({
         orgName: (sp.get("orgName") || "").trim(),
         externalJobId: (sp.get("externalJobId") || "").trim(),
       });
+      setAttachedJobResumeId(sp.get("job_resume_id"));
     };
     window.addEventListener("popstate", syncFromUrl);
     return () => window.removeEventListener("popstate", syncFromUrl);
@@ -390,6 +472,7 @@ export default function ReferralCheckoutPage({
           candidate_pitch: finalPitch,
           endorsement_pitch: endorsementPitch.trim() || finalPitch,
           resume_url: activeResumeRelativeUrl,
+          job_resume_id: attachedJobResumeId || undefined,
         }),
       });
       const orderData = await orderRes.json().catch(() => ({}));
@@ -751,14 +834,58 @@ export default function ReferralCheckoutPage({
               {user ? (
                 <div className="space-y-2.5">
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-bold text-slate-900">
-                      {user.full_name}’s resume
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-900">
+                      <span className="truncate">{user.full_name}’s resume</span>
+                      {shortlistInfo ? (
+                        <Badge
+                          variant={
+                            shortlistInfo.score >= 80
+                              ? "emerald"
+                              : shortlistInfo.score >= 60
+                                ? "amber"
+                                : "rose"
+                          }
+                          className="font-mono text-[10px]"
+                        >
+                          ATS Score: {attachedResumeMeta?.tailored_score || shortlistInfo.score}%
+                          {shortlistInfo.fit_label ? ` · ${shortlistInfo.fit_label}` : ""}
+                        </Badge>
+                      ) : null}
                     </div>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                      This resume and your candidate details will be shared with
-                      the referrer.
-                    </p>
+                    {(attachedJobResumeId || shortlistInfo?.is_tailored) &&
+                    shortlistInfo &&
+                    (attachedResumeMeta?.tailored_score || shortlistInfo.score) >
+                      shortlistInfo.base_score ? (
+                      <p className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                        Up from {shortlistInfo.base_score}% on master resume
+                        {attachedResumeMeta?.template_id
+                          ? ` · ${TEMPLATE_LABELS[attachedResumeMeta.template_id] || "ATS"}`
+                          : ""}
+                      </p>
+                    ) : (
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                        {attachedJobResumeId
+                          ? `Your tailored ${TEMPLATE_LABELS[attachedResumeMeta?.template_id || "classic"] || "ATS"} PDF will be shared directly with the referrer.`
+                          : "This resume and your candidate details will be shared with the referrer."}
+                      </p>
+                    )}
                   </div>
+
+                  {shortlistInfo && shortlistInfo.hard_gaps.length > 0 && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                      {shortlistInfo.hard_gaps[0]} Referrer shortlist chance may be lower.
+                    </div>
+                  )}
+
+                  {shortlistInfo &&
+                    shortlistInfo.hard_gaps.length === 0 &&
+                    shortlistInfo.skills_without_bullet_proof.length > 0 && (
+                      <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] text-indigo-900">
+                        Tip: Mention{" "}
+                        <strong>{shortlistInfo.skills_without_bullet_proof.slice(0, 2).join(", ")}</strong>{" "}
+                        in a Work Experience bullet to boost recruiter confidence.
+                      </div>
+                    )}
 
                   <input
                     ref={resumeInputRef}
@@ -773,7 +900,33 @@ export default function ReferralCheckoutPage({
                   />
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {resumePdfUrl && (
+                    {attachedJobResumeId ? (
+                      <button
+                        type="button"
+                        disabled={previewingTailoredPdf}
+                        onClick={async () => {
+                          setPreviewingTailoredPdf(true);
+                          try {
+                            const tpl = attachedResumeMeta?.template_id || "classic";
+                            const r = await authFetch(
+                              `/api/v1/job-resumes/${attachedJobResumeId}/pdf?template=${tpl}&inline=true`
+                            );
+                            if (!r.ok) throw new Error("Could not load tailored PDF");
+                            const blob = await r.blob();
+                            const url = URL.createObjectURL(blob);
+                            window.open(url, "_blank", "noopener,noreferrer");
+                          } catch {
+                            pushToast({ type: "error", title: "Could not preview tailored PDF" });
+                          } finally {
+                            setPreviewingTailoredPdf(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-100 disabled:opacity-60"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        {previewingTailoredPdf ? "Opening PDF..." : "View Tailored PDF"}
+                      </button>
+                    ) : resumePdfUrl ? (
                       <a
                         href={resumePdfUrl}
                         target="_blank"
@@ -783,7 +936,7 @@ export default function ReferralCheckoutPage({
                         <FileText className="h-3.5 w-3.5" />
                         View PDF
                       </a>
-                    )}
+                    ) : null}
                     <button
                       type="button"
                       disabled={uploadingResume}
@@ -823,24 +976,44 @@ export default function ReferralCheckoutPage({
                     <span>Save as my default profile resume</span>
                   </label>
 
-                  {matchPreview && (
-                    <div className="flex items-center justify-between border-t border-slate-200/80 pt-2 text-[11px]">
-                      <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!user) {
+                          onNavigateToLogin();
+                          return;
+                        }
+                        if (shortlistInfo?.locked) {
+                          setProModalOpen(true);
+                          return;
+                        }
+                        const returnTo = `${window.location.pathname}${window.location.search}`;
+                        const target = `/jobs/${job.id}/tailor-resume?returnTo=${encodeURIComponent(returnTo)}`;
+                        window.history.pushState({}, "", target);
+                        window.dispatchEvent(new PopStateEvent("popstate"));
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline"
+                    >
+                      {shortlistInfo?.locked ? (
+                        <Lock className="h-3 w-3" />
+                      ) : (
                         <Sparkles className="h-3 w-3 text-indigo-600" />
-                        AI Profile Match:{" "}
-                        <span className="font-mono font-bold text-emerald-700 tabular-nums">
-                          {matchPreview.match_score}%
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowPitchEditor((v) => !v)}
-                        className="font-semibold text-indigo-600 hover:underline"
-                      >
-                        {showPitchEditor ? "Hide note" : "Edit note"}
-                      </button>
-                    </div>
-                  )}
+                      )}
+                      {attachedJobResumeId
+                        ? "Tailor / Edit Resume"
+                        : shortlistInfo?.locked
+                          ? "Tailor Resume (Pro · ₹49/mo)"
+                          : "Tailor Resume for This Job"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPitchEditor((v) => !v)}
+                      className="font-semibold text-indigo-600 hover:underline"
+                    >
+                      {showPitchEditor ? "Hide note" : "Edit note"}
+                    </button>
+                  </div>
 
                   {showPitchEditor && (
                     <textarea
@@ -983,6 +1156,21 @@ export default function ReferralCheckoutPage({
               <span>Secure checkout with Razorpay</span>
             </div>
           </Card>
+          <ProUpgradeModal
+            open={proModalOpen}
+            onClose={() => setProModalOpen(false)}
+            teaserScore={shortlistInfo?.score}
+            missingCount={shortlistInfo?.missing_keyword_count}
+            onUpgraded={() => {
+              setShortlistInfo((prev) => (prev ? { ...prev, locked: false } : prev));
+              if (job) {
+                const returnTo = `${window.location.pathname}${window.location.search}`;
+                const target = `/jobs/${job.id}/tailor-resume?returnTo=${encodeURIComponent(returnTo)}`;
+                window.history.pushState({}, "", target);
+                window.dispatchEvent(new PopStateEvent("popstate"));
+              }
+            }}
+          />
         </div>
       </div>
     </div>

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import random
+
 import httpx
 
 from app.config.companies_registry import CompanyConfig
 from app.fetchers.base import BaseJobFetcher
+from app.fetchers.diagnostics import host_throttle, is_host_cooling_down, mark_host_rate_limited
 from app.fetchers.location_filter import is_india_or_india_remote
 from app.fetchers.utils import (
     DEFAULT_HEADERS,
@@ -14,6 +18,9 @@ from app.fetchers.utils import (
 )
 from app.services.job_description_hydrator import clean_html_preserving_formatting
 from app.schemas.job import RawJobPosting
+
+
+WORKABLE_RATE_LIMIT_KEY = "apply.workable.com"
 
 
 class WorkableATSAdapter(BaseJobFetcher):
@@ -31,13 +38,31 @@ class WorkableATSAdapter(BaseJobFetcher):
         client: httpx.AsyncClient,
         limit: int = 25,
     ) -> tuple[list[RawJobPosting], int | None]:
+        cooling, remaining = is_host_cooling_down(WORKABLE_RATE_LIMIT_KEY)
+        if cooling:
+            raise RuntimeError(
+                f"HTTP 429 cooldown active for {WORKABLE_RATE_LIMIT_KEY} ({remaining}s remaining) — rate_limited_429"
+            )
+
         url = f"https://apply.workable.com/api/v1/widget/accounts/{self.board_token}?details=true"
-        response = await request_with_retry(
-            client,
-            "GET",
-            url,
-            headers=DEFAULT_HEADERS,
-        )
+        async with host_throttle(WORKABLE_RATE_LIMIT_KEY, max_concurrent=1):
+            await asyncio.sleep(random.uniform(0.6, 1.1))
+            try:
+                response = await request_with_retry(
+                    client,
+                    "GET",
+                    url,
+                    headers=DEFAULT_HEADERS,
+                    max_retries=2,
+                    backoff_base=1.5,
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 429:
+                    mark_host_rate_limited(
+                        WORKABLE_RATE_LIMIT_KEY,
+                        retry_after_header=exc.response.headers.get("retry-after"),
+                    )
+                raise
         payload = response.json()
         raw_jobs = payload.get("jobs", []) or []
         self._last_portal_fetched_count = len(raw_jobs)

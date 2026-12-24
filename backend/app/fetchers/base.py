@@ -73,6 +73,20 @@ class BaseJobFetcher(ABC):
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             india_matched_count = int(len(raw_items))
             date_kept_count = int(len(normalized_jobs))
+            status_override = getattr(self, "_last_status_override", None)
+            msg_override = getattr(self, "_last_message_override", None)
+            if status_override and msg_override and not normalized_jobs:
+                return normalized_jobs, CompanyTelemetry(
+                    company=self.company_name,
+                    status=status_override,
+                    jobs_fetched=0,
+                    fetched=0,
+                    india_matched=0,
+                    total_available=0,
+                    latency_ms=elapsed_ms,
+                    error_message=msg_override,
+                    diagnostic_code="deferred_waf",
+                )
             status = "success" if normalized_jobs else "partial"
             if normalized_jobs:
                 diag_msg = (

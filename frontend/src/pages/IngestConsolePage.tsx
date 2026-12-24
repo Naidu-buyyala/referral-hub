@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -6,42 +6,71 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Database,
   Download,
   Loader2,
-  MapPin,
   RefreshCw,
   Search,
+  ShieldAlert,
+  Square,
 } from "lucide-react";
-import {
-  Badge,
-  Card,
-  CompanyLogo,
-  useToast,
-} from "../components/ui";
+import { Badge, Card, useToast } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import { apiUrl } from "../services/apiBase";
-import type {
-  CompanyTelemetry,
-  IngestResultPayload,
-  SupportedCompanyOut,
-} from "../types/job";
 
-type TelemetryFilter = "all" | "success" | "empty" | "attention";
+type StatusFilter = "all" | "verified" | "partial" | "waf" | "manual" | "failed";
 
-function isAttentionTelemetry(t?: CompanyTelemetry): boolean {
-  if (!t) return true;
-  if (t.status === "error") return true;
-  if (t.status !== "partial") return false;
-  const msg = (t.error_message ?? "").toLowerCase();
-  return (
-    msg.includes("http ") ||
-    msg.includes("cloudflare") ||
-    msg.includes("anti-bot") ||
-    msg.includes("timed out") ||
-    msg.includes("not fetched")
-  );
+interface IngestCompanyRow {
+  id: string;
+  name: string;
+  slug: string;
+  ats_type: string | null;
+  ats_slug: string | null;
+  career_portal_url: string;
+  active_jobs_count: number;
+  last_sync_status: string | null;
+  last_sync_message: string | null;
+  last_synced_at: string | null;
+  last_duration_ms: number;
 }
+
+interface IngestSummary {
+  total_companies: number;
+  verified_count: number;
+  partial_count: number;
+  waf_count: number;
+  manual_count: number;
+  failed_count?: number;
+  total_active_jobs: number;
+}
+
+interface IngestCompaniesResponse {
+  items: IngestCompanyRow[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: IngestSummary;
+}
+
+interface BulkSyncProgress {
+  status: "idle" | "running" | "completed" | "cancelled" | "error";
+  total: number;
+  processed: number;
+  succeeded: number;
+  failed: number;
+  jobs_upserted: number;
+  rate_per_sec?: number;
+  eta_seconds?: number;
+  active_workers?: number;
+  duration_ms: number;
+  current_chunk: number;
+  total_chunks: number;
+  current_companies: string[];
+  cancel_requested: boolean;
+  last_error?: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+const PAGE_SIZE = 50;
 
 const LIMIT_OPTIONS = [
   { value: 50, label: "50 / company (Fast)" },
@@ -51,30 +80,70 @@ const LIMIT_OPTIONS = [
   { value: 0, label: "All active on portals" },
 ] as const;
 
-const PAGE_SIZE = 50;
-
-function StatusBadge({ status }: { status: CompanyTelemetry["status"] }) {
-  if (status === "success") {
+function StatusBadge({ row }: { row: IngestCompanyRow }) {
+  const ats = (row.ats_type || "").toLowerCase();
+  const msg = (row.last_sync_message || "").toLowerCase();
+  if (row.active_jobs_count > 0) {
     return (
       <Badge variant="emerald">
         <CheckCircle2 className="h-3 w-3" />
-        Success
+        Verified
       </Badge>
     );
   }
-  if (status === "partial") {
+  if (ats === "manual") {
+    return <Badge variant="slate">Manual</Badge>;
+  }
+  if (
+    ats === "playwright_workday" ||
+    ats === "scout_indexed" ||
+    msg.includes("429") ||
+    msg.includes("403") ||
+    msg.includes("cloudflare") ||
+    msg.includes("blocked by portal")
+  ) {
     return (
       <Badge variant="amber">
-        <Clock className="h-3 w-3" />
-        Partial
+        <ShieldAlert className="h-3 w-3" />
+        WAF / Queued
+      </Badge>
+    );
+  }
+  if ((row.last_sync_status || "").toLowerCase() === "error") {
+    return (
+      <Badge variant="rose">
+        <AlertCircle className="h-3 w-3" />
+        Error
       </Badge>
     );
   }
   return (
-    <Badge variant="rose">
-      <AlertCircle className="h-3 w-3" />
-      Error
+    <Badge variant="slate">
+      <Clock className="h-3 w-3" />
+      Partial
     </Badge>
+  );
+}
+
+function TableSkeleton() {
+  return (
+    <div className="divide-y divide-slate-100">
+      {Array.from({ length: 10 }).map((_, idx) => (
+        <div
+          key={idx}
+          className="flex items-center justify-between gap-4 px-5 py-3.5 animate-pulse"
+        >
+          <div className="space-y-2 w-1/3">
+            <div className="h-4 w-40 rounded bg-slate-200" />
+            <div className="h-3 w-24 rounded bg-slate-100" />
+          </div>
+          <div className="h-5 w-20 rounded-full bg-slate-200" />
+          <div className="h-4 w-16 rounded bg-slate-200" />
+          <div className="h-4 w-48 rounded bg-slate-100" />
+          <div className="h-8 w-20 rounded-lg bg-slate-200" />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -82,284 +151,322 @@ export default function IngestConsolePage() {
   const { authFetch } = useAuth();
   const { pushToast } = useToast();
 
-  const [payload, setPayload] = useState<IngestResultPayload | null>(null);
-  const [directory, setDirectory] = useState<SupportedCompanyOut[]>([]);
-  const [loadingPreview, setLoadingPreview] = useState(true);
-  const [isFetchingLive, setIsFetchingLive] = useState(false);
-  const [syncingSlug, setSyncingSlug] = useState<string | null>(null);
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const [items, setItems] = useState<IngestCompanyRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState<IngestSummary>({
+    total_companies: 0,
+    verified_count: 0,
+    partial_count: 0,
+    waf_count: 0,
+    manual_count: 0,
+    total_active_jobs: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [colCompany, setColCompany] = useState("");
+  const [colAts, setColAts] = useState("");
+  const [colStatus, setColStatus] = useState<"all" | "success" | "partial" | "error">("all");
+  const [colJobs, setColJobs] = useState<"all" | "gt0" | "eq0" | "gte50" | "gte100">("all");
+  const [colDiag, setColDiag] = useState("");
+  const [page, setPage] = useState(0);
   const [limitPerCompany, setLimitPerCompany] = useState<number>(250);
-  const [telemetryFilter, setTelemetryFilter] = useState<TelemetryFilter>("all");
-  const [activeTab, setActiveTab] = useState<string>("All");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
+  const [syncingSlug, setSyncingSlug] = useState<string | null>(null);
+  const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [syncProgress, setSyncProgress] = useState<BulkSyncProgress | null>(null);
+  const prevSyncStatusRef = useRef<string>("idle");
+  const lastFetchedQueryRef = useRef<string | null>(null);
 
+  // 300ms debounce for search input
   useEffect(() => {
-    let active = true;
-    fetch(apiUrl("/api/v1/referrer/companies"))
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: SupportedCompanyOut[] | null) => {
-        if (active && Array.isArray(data)) setDirectory(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+    const id = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(0);
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [searchInput]);
 
-  useEffect(() => {
-    let active = true;
-    async function loadPreview() {
-      try {
-        const res = await authFetch("/api/v1/ingest/preview");
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err?.detail || `Preview failed with HTTP ${res.status}`);
-        }
-        const data: IngestResultPayload = await res.json();
-        if (active) {
-          setPayload(data);
-          setErrorBanner(null);
-        }
-      } catch (err) {
-        if (active) {
-          setErrorBanner(
-            err instanceof Error
-              ? err.message
-              : "Could not connect to FastAPI backend."
-          );
-        }
-      } finally {
-        if (active) setLoadingPreview(false);
-      }
+  const fetchCompanies = useCallback(async (force = false) => {
+    const qs = new URLSearchParams({
+      limit: String(PAGE_SIZE),
+      offset: String(page * PAGE_SIZE),
+      status: statusFilter,
+    });
+    if (debouncedSearch) {
+      qs.set("search", debouncedSearch);
     }
-    loadPreview();
-    return () => {
-      active = false;
-    };
-  }, [authFetch]);
-
-  useEffect(() => {
-    if (!isFetchingLive) return;
-    const started = performance.now();
-    setElapsedMs(0);
-    const id = window.setInterval(() => {
-      setElapsedMs(Math.floor(performance.now() - started));
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [isFetchingLive]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeTab, searchQuery, payload?.last_run_at]);
-
-  async function handleFetchLive(companySlug?: string) {
-    setIsFetchingLive(true);
-    setSyncingSlug(companySlug ?? "__all__");
-    setErrorBanner(null);
+    const queryKey = qs.toString();
+    if (!force && lastFetchedQueryRef.current === queryKey) {
+      return;
+    }
+    lastFetchedQueryRef.current = queryKey;
+    setLoading(true);
     try {
-      const qs = new URLSearchParams({
-        limit_per_company: String(limitPerCompany),
-      });
-      if (companySlug) {
-        qs.set("company_slug", companySlug);
-      }
-      const res = await authFetch(`/api/v1/ingest/run?${qs.toString()}`, {
-        method: "POST",
-      });
+      const res = await authFetch(`/api/v1/admin/ingest/companies?${queryKey}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err?.detail || `Ingestion run failed with HTTP ${res.status}`);
+        throw new Error(err?.detail || `Failed to load companies (HTTP ${res.status})`);
       }
-      const data: IngestResultPayload = await res.json();
-      setPayload(data);
-      pushToast({
-        type: "success",
-        title: companySlug ? "Company Sync Complete" : "Live Ingestion Complete",
-        description: `Cached ${data.total_jobs.toLocaleString()} jobs (${data.sync_summary?.total_active.toLocaleString() ?? 0} active in PostgreSQL).`,
-      });
+      const data: IngestCompaniesResponse = await res.json();
+      setItems(data.items);
+      setTotal(data.total);
+      setSummary(data.summary);
+      setErrorBanner(null);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Live fetch failed.";
-      setErrorBanner(msg);
+      lastFetchedQueryRef.current = null;
+      setErrorBanner(
+        err instanceof Error ? err.message : "Could not connect to FastAPI backend."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [authFetch, page, statusFilter, debouncedSearch]);
+
+  useEffect(() => {
+    fetchCompanies();
+  }, [fetchCompanies]);
+
+  const pollSyncStatus = useCallback(async () => {
+    try {
+      const res = await authFetch("/api/v1/admin/ingest/sync-status");
+      if (!res.ok) return null;
+      const st: BulkSyncProgress = await res.json();
+      setSyncProgress(st);
+      const prev = prevSyncStatusRef.current;
+      prevSyncStatusRef.current = st.status;
+      if (st.status === "running") {
+        setIsSyncingAll(true);
+        setSyncingSlug("__all__");
+      } else {
+        setIsSyncingAll((curr) => (syncingSlug === "__waf__" ? curr : false));
+        setSyncingSlug((curr) => (curr === "__all__" ? null : curr));
+        if (prev === "running" && (st.status === "completed" || st.status === "cancelled")) {
+          fetchCompanies(true);
+          pushToast({
+            type: st.status === "completed" ? "success" : "info",
+            title: st.status === "completed" ? "Bulk Sync Complete" : "Bulk Sync Cancelled",
+            description: `${st.processed}/${st.total} companies • ${(st.jobs_upserted ?? 0).toLocaleString()} jobs upserted in ${((st.duration_ms ?? 0) / 1000).toFixed(1)}s.`,
+          });
+        }
+      }
+      return st;
+    } catch {
+      return null;
+    }
+  }, [authFetch, fetchCompanies, pushToast, syncingSlug]);
+
+  // Check status once on mount
+  useEffect(() => {
+    pollSyncStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Poll every 2000ms strictly while status === "running"
+  useEffect(() => {
+    if (syncProgress?.status !== "running") return;
+    const id = window.setInterval(() => {
+      pollSyncStatus();
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [syncProgress?.status, pollSyncStatus]);
+
+  async function handleCancelSync() {
+    try {
+      const res = await authFetch("/api/v1/admin/ingest/sync-cancel", {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setSyncProgress((curr) =>
+        curr ? { ...curr, cancel_requested: true } : curr
+      );
+      pushToast({
+        type: "info",
+        title: "Cancel Requested",
+        description: "Stopping cleanly after the current chunk finishes.",
+      });
+    } catch {
       pushToast({
         type: "error",
-        title: "Sync Failed",
-        description: msg,
+        title: "Cancel Failed",
+        description: "Could not send cancel request to backend.",
       });
+    }
+  }
+
+  async function handleSyncSingle(slug: string, name: string) {
+    setSyncingSlug(slug);
+    setErrorBanner(null);
+    try {
+      const res = await authFetch(
+        `/api/v1/admin/ingest/companies/${encodeURIComponent(slug)}/sync?limit_per_company=${limitPerCompany}`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || `Sync failed (HTTP ${res.status})`);
+      }
+      pushToast({
+        type: "success",
+        title: `Sync Queued: ${name}`,
+        description: "Running in background. Refreshing shortly...",
+      });
+      window.setTimeout(() => {
+        fetchCompanies(true);
+      }, 4500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Sync failed.";
+      setErrorBanner(msg);
+      pushToast({ type: "error", title: "Sync Failed", description: msg });
     } finally {
-      setIsFetchingLive(false);
       setSyncingSlug(null);
     }
   }
 
-  function handleDownloadJson() {
-    if (!payload) return;
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "phase1_verified_jobs.json";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+  async function handleSyncFailed() {
+    setIsSyncingAll(true);
+    setSyncingSlug("__failed__");
+    setErrorBanner(null);
+    try {
+      const res = await authFetch(
+        `/api/v1/admin/ingest/bulk-sync?limit_per_company=${limitPerCompany}&only_failed=true`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || `Retry failed sync error (HTTP ${res.status})`);
+      }
+      const data = await res.json();
+      pushToast({
+        type: "success",
+        title: data.already_running ? "Bulk Sync Already Running" : "Retrying Failed Companies (202 Accepted)",
+        description: "Syncing only companies currently in Error status. Live progress updates every 2s.",
+      });
+      await pollSyncStatus();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed retry could not start.";
+      setErrorBanner(msg);
+      pushToast({ type: "error", title: "Retry Failed", description: msg });
+      setIsSyncingAll(false);
+      setSyncingSlug(null);
+    }
   }
 
-  const telemetryByCompany = useMemo(() => {
-    const map = new Map<string, CompanyTelemetry>();
-    for (const item of payload?.telemetry ?? []) {
-      map.set(item.company, item);
-    }
-    return map;
-  }, [payload]);
-
-  const companyEntries = useMemo(() => {
-    if (directory.length > 0) {
-      return directory.map((d) => ({
-        name: d.name,
-        slug: d.slug,
-        logoUrl: d.logo_url,
-        careerPortalUrl: d.career_portal_url,
-      }));
-    }
-    return (payload?.telemetry ?? []).map((t) => ({
-      name: t.company,
-      slug: t.company.toLowerCase().replace(/\s+/g, "-"),
-      logoUrl: undefined,
-      careerPortalUrl: undefined,
-    }));
-  }, [directory, payload]);
-
-  const syncedSuccessCount = useMemo(
-    () =>
-      companyEntries.filter(
-        (c) => telemetryByCompany.get(c.name)?.status === "success"
-      ).length,
-    [companyEntries, telemetryByCompany]
-  );
-
-  const zeroOpeningsCount = useMemo(
-    () =>
-      companyEntries.filter((c) => {
-        const t = telemetryByCompany.get(c.name);
-        return t?.status === "partial" && !isAttentionTelemetry(t);
-      }).length,
-    [companyEntries, telemetryByCompany]
-  );
-
-  const attentionCount = useMemo(
-    () =>
-      companyEntries.filter((c) =>
-        isAttentionTelemetry(telemetryByCompany.get(c.name))
-      ).length,
-    [companyEntries, telemetryByCompany]
-  );
-
-  const visibleCompanyEntries = useMemo(() => {
-    if (telemetryFilter === "all") return companyEntries;
-    if (telemetryFilter === "success") {
-      return companyEntries.filter(
-        (c) => telemetryByCompany.get(c.name)?.status === "success"
+  async function handleSyncAll() {
+    setIsSyncingAll(true);
+    setSyncingSlug("__all__");
+    setErrorBanner(null);
+    try {
+      const res = await authFetch(
+        `/api/v1/admin/ingest/bulk-sync?limit_per_company=${limitPerCompany}`,
+        { method: "POST" }
       );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || `Bulk sync failed (HTTP ${res.status})`);
+      }
+      const data = await res.json();
+      pushToast({
+        type: "success",
+        title: data.already_running ? "Bulk Sync Already Running" : "Bulk Sync Started (202 Accepted)",
+        description: "Running in parallel chunks of 50. Live progress updates every 2s.",
+      });
+      await pollSyncStatus();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Live fetch failed.";
+      setErrorBanner(msg);
+      pushToast({ type: "error", title: "Sync Failed", description: msg });
+      setIsSyncingAll(false);
+      setSyncingSlug(null);
     }
-    if (telemetryFilter === "empty") {
-      return companyEntries.filter((c) => {
-        const t = telemetryByCompany.get(c.name);
-        return t?.status === "partial" && !isAttentionTelemetry(t);
+  }
+
+  async function handleSyncWaf() {
+    setIsSyncingAll(true);
+    setSyncingSlug("__waf__");
+    setErrorBanner(null);
+    try {
+      const res = await authFetch(`/api/v1/ingest/waf-sync?mode=all`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || `WAF sync failed (HTTP ${res.status})`);
+      }
+      const data = await res.json();
+      pushToast({
+        type: "success",
+        title: "WAF / Playwright Sync Complete",
+        description: `Synced ${(data.jobs_synced ?? 0).toLocaleString()} India jobs across ${data.telemetry?.length ?? 0} WAF-protected companies.`,
+      });
+      fetchCompanies(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "WAF sync failed.";
+      setErrorBanner(msg);
+      pushToast({ type: "error", title: "WAF Sync Failed", description: msg });
+    } finally {
+      setIsSyncingAll(false);
+      setSyncingSlug(null);
+    }
+  }
+
+  async function handleDownloadJson() {
+    try {
+      const res = await authFetch("/api/v1/ingest/preview");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = await res.json();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "phase1_verified_jobs.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      pushToast({
+        type: "error",
+        title: "Export Failed",
+        description: "Could not download JSON preview.",
       });
     }
-    return companyEntries.filter((c) =>
-      isAttentionTelemetry(telemetryByCompany.get(c.name))
-    );
-  }, [companyEntries, telemetryByCompany, telemetryFilter]);
+  }
 
-  const companyCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: payload?.jobs.length ?? 0 };
-    for (const c of companyEntries) {
-      counts[c.name] = 0;
-    }
-    for (const job of payload?.jobs ?? []) {
-      counts[job.company_name] = (counts[job.company_name] ?? 0) + 1;
-    }
-    return counts;
-  }, [payload, companyEntries]);
+  const startRow = total === 0 ? 0 : page * PAGE_SIZE + 1;
+  const endRow = Math.min((page + 1) * PAGE_SIZE, total);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  const totalPortalOpenings = useMemo(() => {
-    let sum = 0;
-    let hasAny = false;
-    for (const item of payload?.telemetry ?? []) {
-      if (typeof item.total_available === "number") {
-        sum += item.total_available;
-        hasAny = true;
-      }
-    }
-    return hasAny ? sum : null;
-  }, [payload]);
-
-  const filteredJobs = useMemo(() => {
-    const allJobs = payload?.jobs ?? [];
-    const byTab =
-      activeTab === "All"
-        ? allJobs
-        : allJobs.filter((job) => job.company_name === activeTab);
-
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return byTab;
-
-    return byTab.filter((job) => {
-      return (
-        job.title.toLowerCase().includes(q) ||
-        job.external_job_id.toLowerCase().includes(q) ||
-        (job.normalized_role ?? "").toLowerCase().includes(q) ||
-        job.locations.some((loc) => loc.toLowerCase().includes(q)) ||
-        job.skills.some((skill) => skill.toLowerCase().includes(q))
-      );
-    });
-  }, [payload, activeTab, searchQuery]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredJobs.length / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedJobs = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredJobs.slice(start, start + PAGE_SIZE);
-  }, [filteredJobs, safePage]);
-
-  const formattedLastRun = useMemo(() => {
-    if (!payload?.last_run_at) return "Not fetched yet";
-    const dt = new Date(payload.last_run_at);
-    return Number.isNaN(dt.getTime()) ? payload.last_run_at : dt.toLocaleString();
-  }, [payload?.last_run_at]);
-
-  const syncSummary = payload?.sync_summary;
+  const tabs: { key: StatusFilter; label: string; count: number; activeCls: string }[] = [
+    { key: "all", label: "All", count: summary.total_companies, activeCls: "bg-slate-900 text-white" },
+    { key: "verified", label: "Verified (>0 Jobs)", count: summary.verified_count, activeCls: "bg-emerald-600 text-white" },
+    { key: "partial", label: "Partial / 0 Jobs", count: summary.partial_count, activeCls: "bg-slate-700 text-white" },
+    { key: "failed", label: "Failed / Errors", count: summary.failed_count ?? 0, activeCls: "bg-rose-600 text-white" },
+    { key: "waf", label: "WAF / Playwright", count: summary.waf_count, activeCls: "bg-amber-600 text-white" },
+    { key: "manual", label: "Manual", count: summary.manual_count, activeCls: "bg-indigo-600 text-white" },
+  ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-      {/* Control Header */}
-      <Card padding="lg" className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-5">
+      {/* Header Toolbar */}
+      <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
-          <h1 className="font-heading text-xl font-extrabold text-slate-950 sm:text-2xl">
+          <h1 className="text-xl font-bold text-slate-900">
             Admin Job Ingestion &amp; PostgreSQL Sync
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Last synced:{" "}
-            <span className="font-medium text-slate-700">{formattedLastRun}</span> •
-            Batch fetched:{" "}
+          <p className="mt-1 text-sm text-slate-500">
+            Active India jobs in PostgreSQL:{" "}
             <span className="font-mono font-bold text-slate-900 tabular-nums">
-              {(payload?.total_jobs ?? 0).toLocaleString()}
-            </span>
-            {totalPortalOpenings !== null && (
-              <>
-                {" "}
-                of{" "}
-                <span className="font-mono font-semibold text-slate-700 tabular-nums">
-                  {totalPortalOpenings.toLocaleString()}
-                </span>{" "}
-                active on portals
-              </>
-            )}
+              {summary.total_active_jobs.toLocaleString()}
+            </span>{" "}
+            across{" "}
+            <span className="font-mono font-semibold text-slate-700 tabular-nums">
+              {summary.total_companies.toLocaleString()}
+            </span>{" "}
+            companies
           </p>
         </div>
 
@@ -368,7 +475,7 @@ export default function IngestConsolePage() {
             aria-label="Fetch limit per company"
             value={limitPerCompany}
             onChange={(e) => setLimitPerCompany(Number(e.target.value))}
-            disabled={isFetchingLive}
+            disabled={isSyncingAll}
             className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 focus:border-indigo-500 focus:outline-none disabled:opacity-60"
           >
             {LIMIT_OPTIONS.map((opt) => (
@@ -380,32 +487,67 @@ export default function IngestConsolePage() {
 
           <button
             type="button"
-            onClick={() => handleFetchLive()}
-            disabled={isFetchingLive}
+            onClick={handleSyncAll}
+            disabled={isSyncingAll}
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-70"
           >
             {syncingSlug === "__all__" ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Syncing... (
-                <span className="font-mono tabular-nums">
-                  {(elapsedMs / 1000).toFixed(1)}s
-                </span>
-                )
+                Syncing All...
               </>
             ) : (
               <>
                 <RefreshCw className="h-4 w-4" />
-                Sync All {companyEntries.length} Companies
+                Sync All {summary.total_companies.toLocaleString()}
               </>
             )}
           </button>
 
           <button
             type="button"
+            onClick={handleSyncWaf}
+            disabled={isSyncingAll}
+            className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
+          >
+            {syncingSlug === "__waf__" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Syncing WAF...
+              </>
+            ) : (
+              <>
+                <RefreshCw className="h-4 w-4" />
+                Sync WAF / Playwright
+              </>
+            )}
+          </button>
+
+          {(summary.failed_count ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={handleSyncFailed}
+              disabled={isSyncingAll}
+              className="inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-sm font-semibold text-rose-800 transition hover:bg-rose-100 disabled:opacity-60"
+            >
+              {syncingSlug === "__failed__" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Syncing Failed...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-4 w-4" />
+                  Sync All Failed ({(summary.failed_count ?? 0).toLocaleString()})
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={handleDownloadJson}
-            disabled={!payload || payload.jobs.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Download className="h-4 w-4" />
             JSON
@@ -413,32 +555,143 @@ export default function IngestConsolePage() {
         </div>
       </Card>
 
-      {/* PostgreSQL Sync Summary Banner */}
-      {syncSummary && (
+      {/* Live Bulk Sync Progress Banner */}
+      {syncProgress && syncProgress.status !== "idle" && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-sm ${
-            syncSummary.persisted_to_db
-              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-              : "border-rose-200 bg-rose-50 text-rose-800"
+          className={`rounded-2xl border px-5 py-4 shadow-xs ${
+            syncProgress.status === "running"
+              ? "border-indigo-200 bg-indigo-50/70"
+              : syncProgress.status === "completed"
+                ? "border-emerald-200 bg-emerald-50/70"
+                : syncProgress.status === "cancelled"
+                  ? "border-amber-200 bg-amber-50/70"
+                  : "border-rose-200 bg-rose-50/70"
           }`}
         >
-          <div className="flex items-center gap-2 font-semibold">
-            <Database className="h-4 w-4" />
-            {syncSummary.persisted_to_db
-              ? "PostgreSQL Upsert Complete"
-              : `PostgreSQL Error: ${syncSummary.db_error}`}
-          </div>
-          {syncSummary.persisted_to_db && (
-            <div className="flex flex-wrap gap-2 font-mono text-xs font-bold tabular-nums">
-              <Badge variant="emerald">Inserted: {syncSummary.inserted}</Badge>
-              <Badge variant="indigo">Updated: {syncSummary.updated}</Badge>
-              {syncSummary.marked_inactive > 0 && (
-                <Badge variant="amber">
-                  Inactive: {syncSummary.marked_inactive}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              {syncProgress.status === "running" ? (
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+              ) : syncProgress.status === "completed" ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              ) : syncProgress.status === "cancelled" ? (
+                <Square className="h-4 w-4 text-amber-600" />
+              ) : (
+                <AlertCircle className="h-4 w-4 text-rose-600" />
+              )}
+              <span className="text-sm font-semibold text-slate-900">
+                {syncProgress.status === "running"
+                  ? "Bulk Sync Running"
+                  : syncProgress.status === "completed"
+                    ? "Bulk Sync Completed"
+                    : syncProgress.status === "cancelled"
+                      ? "Bulk Sync Cancelled"
+                      : "Bulk Sync Error"}
+              </span>
+              <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums">
+                {syncProgress.processed.toLocaleString()} /{" "}
+                {syncProgress.total.toLocaleString()} (
+                {syncProgress.total > 0
+                  ? Math.round((syncProgress.processed / syncProgress.total) * 100)
+                  : 0}
+                %)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="emerald">
+                Succeeded: {syncProgress.succeeded.toLocaleString()}
+              </Badge>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("failed");
+                  setPage(0);
+                }}
+                title="View all failed companies"
+                className="cursor-pointer transition hover:opacity-80"
+              >
+                <Badge variant="rose">
+                  Failed: {syncProgress.failed.toLocaleString()} (View list)
+                </Badge>
+              </button>
+              <Badge variant="indigo">
+                Jobs upserted: {syncProgress.jobs_upserted.toLocaleString()}
+              </Badge>
+              <Badge variant="slate">
+                Elapsed: {((syncProgress.duration_ms || 0) / 1000).toFixed(1)}s
+              </Badge>
+              <Badge variant="slate">
+                Speed: {(syncProgress.rate_per_sec ?? 0).toFixed(1)} companies/sec • ETA:{" "}
+                {(() => {
+                  const eta = syncProgress.eta_seconds ?? 0;
+                  if (eta <= 0 || syncProgress.status !== "running") return "—";
+                  const m = Math.floor(eta / 60);
+                  const s = eta % 60;
+                  return m > 0 ? `~${m}m ${s}s` : `~${s}s`;
+                })()}
+              </Badge>
+              {syncProgress.status !== "running" && syncProgress.finished_at && (
+                <Badge variant="slate">
+                  Last run: {new Date(syncProgress.finished_at).toLocaleString()}
                 </Badge>
               )}
-              <Badge variant="slate">Total Active: {syncSummary.total_active}</Badge>
+              {syncProgress.status === "running" && (
+                <button
+                  type="button"
+                  onClick={handleCancelSync}
+                  disabled={syncProgress.cancel_requested}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Square className="h-3 w-3" />
+                  {syncProgress.cancel_requested
+                    ? "Stopping workers..."
+                    : "Cancel Sync"}
+                </button>
+              )}
             </div>
+          </div>
+
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/80">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                syncProgress.status === "running"
+                  ? "bg-indigo-600 animate-pulse"
+                  : syncProgress.status === "completed"
+                    ? "bg-emerald-500"
+                    : syncProgress.status === "cancelled"
+                      ? "bg-amber-500"
+                      : "bg-rose-500"
+              }`}
+              style={{
+                width: `${
+                  syncProgress.total > 0
+                    ? Math.min(
+                        100,
+                        Math.round((syncProgress.processed / syncProgress.total) * 100)
+                      )
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+
+          {syncProgress.status === "running" && (
+            <p className="mt-2 text-xs text-slate-600">
+              <span className="font-semibold text-slate-800">
+                Active workers: {syncProgress.active_workers || 120}
+              </span>
+              {syncProgress.current_companies &&
+                syncProgress.current_companies.length > 0 && (
+                  <>
+                    {" "}
+                    • Fetching:{" "}
+                    <span className="font-medium text-slate-800">
+                      {syncProgress.current_companies.join(", ")}
+                    </span>
+                  </>
+                )}
+            </p>
           )}
         </div>
       )}
@@ -450,355 +703,290 @@ export default function IngestConsolePage() {
         </div>
       )}
 
-      {/* Status Filter Bar + Live Progress */}
+      {/* Quick Filter Tabs + Debounced Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => {
+                setStatusFilter(tab.key);
+                setPage(0);
+              }}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                statusFilter === tab.key
+                  ? tab.activeCls
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {tab.label} ({tab.count.toLocaleString()})
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search company or ATS slug..."
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Slim Paginated Companies Table */}
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 text-xs font-medium text-slate-500">
+          <span>
+            Showing{" "}
+            <strong className="font-semibold text-slate-800 tabular-nums">
+              {startRow.toLocaleString()}–{endRow.toLocaleString()}
+            </strong>{" "}
+            of{" "}
+            <strong className="font-semibold text-slate-800 tabular-nums">
+              {total.toLocaleString()}
+            </strong>
+          </span>
           <button
             type="button"
-            onClick={() => setTelemetryFilter("all")}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              telemetryFilter === "all"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
+            onClick={() => fetchCompanies(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-600 hover:bg-slate-200/60"
           >
-            All ({companyEntries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTelemetryFilter("success")}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              telemetryFilter === "success"
-                ? "bg-emerald-600 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            With India Jobs ({syncedSuccessCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTelemetryFilter("empty")}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              telemetryFilter === "empty"
-                ? "bg-slate-700 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            0 India Openings ({zeroOpeningsCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTelemetryFilter("attention")}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              telemetryFilter === "attention"
-                ? "bg-amber-600 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            Needs Attention ({attentionCount})
+            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
+            Refresh
           </button>
         </div>
 
-        <Badge variant="indigo" className="font-mono text-xs font-bold tabular-nums">
-          Synced {syncedSuccessCount} / {companyEntries.length}
-        </Badge>
-      </div>
-
-      {/* Scoped Company Status Grid */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
-        {visibleCompanyEntries.map((entry) => {
-          const company = entry.name;
-          const t = telemetryByCompany.get(company) ?? {
-            company,
-            status: "partial" as const,
-            jobs_fetched: 0,
-            total_available: null,
-            latency_ms: 0,
-            error_message: loadingPreview ? "Loading..." : "Not fetched yet",
-          };
-          const isRowSyncing = syncingSlug === entry.slug || syncingSlug === "__all__";
-
-          return (
-            <Card key={entry.slug} padding="sm" className="flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <CompanyLogo
-                      companyName={company}
-                      logoUrl={entry.logoUrl}
-                      size="sm"
+        {loading ? (
+          <TableSkeleton />
+        ) : items.length === 0 ? (
+          <div className="px-6 py-12 text-center text-sm text-slate-500">
+            No companies match the current filter.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-100 text-sm">
+              <thead className="bg-slate-50/50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-5 py-3">Company</th>
+                  <th className="px-4 py-3">ATS</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Active Jobs</th>
+                  <th className="px-4 py-3">Diagnostics</th>
+                  <th className="px-5 py-3 text-right">Action</th>
+                </tr>
+                <tr className="bg-slate-100/70 font-normal normal-case tracking-normal">
+                  <th className="px-5 py-2">
+                    <input
+                      type="text"
+                      value={colCompany}
+                      onChange={(e) => setColCompany(e.target.value)}
+                      placeholder="Filter company..."
+                      className="w-full min-w-[120px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
                     />
-                    <span className="truncate text-xs font-bold text-slate-900">
-                      {company}
-                    </span>
-                  </div>
-                  <StatusBadge status={t.status} />
-                </div>
-
-                <div className="mt-3 flex items-baseline justify-between">
-                  <div>
-                    <p className="font-mono text-xl font-extrabold text-slate-950 tabular-nums">
-                      {t.jobs_fetched.toLocaleString()}
-                    </p>
-                    <p className="text-[10px] text-slate-500 tabular-nums">
-                      {typeof t.total_available === "number"
-                        ? `of ${t.total_available.toLocaleString()} active`
-                        : "India openings"}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <div className="flex items-center gap-1">
-                      {entry.careerPortalUrl && (
-                        <a
-                          href={entry.careerPortalUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          title={`Open ${company} Jobs URL`}
-                          className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                        >
-                          Jobs
-                          <ArrowUpRight className="h-3 w-3" />
-                        </a>
-                      )}
+                  </th>
+                  <th className="px-4 py-2">
+                    <input
+                      type="text"
+                      value={colAts}
+                      onChange={(e) => setColAts(e.target.value)}
+                      placeholder="Filter ATS / slug..."
+                      className="w-full min-w-[100px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </th>
+                  <th className="px-4 py-2">
+                    <select
+                      value={colStatus}
+                      onChange={(e) =>
+                        setColStatus(e.target.value as "all" | "success" | "partial" | "error")
+                      }
+                      className="w-full min-w-[90px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="all">All</option>
+                      <option value="success">Success</option>
+                      <option value="partial">Partial</option>
+                      <option value="error">Error</option>
+                    </select>
+                  </th>
+                  <th className="px-4 py-2 text-right">
+                    <select
+                      value={colJobs}
+                      onChange={(e) =>
+                        setColJobs(e.target.value as "all" | "gt0" | "eq0" | "gte50" | "gte100")
+                      }
+                      className="w-full min-w-[80px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="all">All</option>
+                      <option value="gt0">&gt; 0</option>
+                      <option value="eq0">0</option>
+                      <option value="gte50">&ge; 50</option>
+                      <option value="gte100">&ge; 100</option>
+                    </select>
+                  </th>
+                  <th className="px-4 py-2">
+                    <input
+                      type="text"
+                      value={colDiag}
+                      onChange={(e) => setColDiag(e.target.value)}
+                      placeholder="Filter error / msg..."
+                      className="w-full min-w-[130px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </th>
+                  <th className="px-5 py-2 text-right">
+                    {(colCompany || colAts || colStatus !== "all" || colJobs !== "all" || colDiag) && (
                       <button
                         type="button"
-                        disabled={isFetchingLive}
-                        onClick={() => handleFetchLive(entry.slug)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
+                        onClick={() => {
+                          setColCompany("");
+                          setColAts("");
+                          setColStatus("all");
+                          setColJobs("all");
+                          setColDiag("");
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
                       >
-                        {isRowSyncing ? (
+                        Clear
+                      </button>
+                    )}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {items
+                  .filter((row) => {
+                    if (colCompany.trim()) {
+                      const q = colCompany.trim().toLowerCase();
+                      if (
+                        !(row.name || "").toLowerCase().includes(q) &&
+                        !(row.slug || "").toLowerCase().includes(q)
+                      ) {
+                        return false;
+                      }
+                    }
+                    if (colAts.trim()) {
+                      const q = colAts.trim().toLowerCase();
+                      if (
+                        !(row.ats_type || "").toLowerCase().includes(q) &&
+                        !(row.ats_slug || "").toLowerCase().includes(q)
+                      ) {
+                        return false;
+                      }
+                    }
+                    if (colStatus !== "all") {
+                      if ((row.last_sync_status || "").toLowerCase() !== colStatus) {
+                        return false;
+                      }
+                    }
+                    if (colJobs === "gt0" && row.active_jobs_count <= 0) return false;
+                    if (colJobs === "eq0" && row.active_jobs_count !== 0) return false;
+                    if (colJobs === "gte50" && row.active_jobs_count < 50) return false;
+                    if (colJobs === "gte100" && row.active_jobs_count < 100) return false;
+                    if (colDiag.trim()) {
+                      const q = colDiag.trim().toLowerCase();
+                      if (!(row.last_sync_message || "").toLowerCase().includes(q)) {
+                        return false;
+                      }
+                    }
+                    return true;
+                  })
+                  .map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3">
+                      <div className="font-semibold text-slate-900">{row.name}</div>
+                      <a
+                        href={row.career_portal_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 text-xs text-indigo-600 hover:underline"
+                      >
+                        Portal
+                        <ArrowUpRight className="h-3 w-3" />
+                      </a>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                      <div>{row.ats_type || "—"}</div>
+                      {row.ats_slug && (
+                        <div className="max-w-[160px] truncate text-[11px] text-slate-400">
+                          {row.ats_slug}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge row={row} />
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-slate-900">
+                      {row.active_jobs_count.toLocaleString()}
+                    </td>
+                    <td className="max-w-xs px-4 py-3 text-xs text-slate-500">
+                      <div className="truncate" title={row.last_sync_message || ""}>
+                        {row.last_sync_message || "—"}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                        {row.last_duration_ms > 0 ? `${row.last_duration_ms} ms` : ""}
+                        {row.last_synced_at
+                          ? `${row.last_duration_ms > 0 ? " • " : ""}${new Date(row.last_synced_at).toLocaleString()}`
+                          : ""}
+                      </div>
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleSyncSingle(row.slug, row.name)}
+                        disabled={syncingSlug === row.slug}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                      >
+                        {syncingSlug === row.slug ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : (
                           <RefreshCw className="h-3 w-3" />
                         )}
                         Sync
                       </button>
-                    </div>
-                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                      {t.latency_ms} ms
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {t.error_message && (
-                <p
-                  title={t.error_message}
-                  className={`mt-2.5 line-clamp-2 rounded-lg px-2 py-1 text-[10px] ${
-                    t.status === "error"
-                      ? "bg-rose-50 text-rose-700"
-                      : "bg-slate-50 text-slate-500"
-                  }`}
-                >
-                  {t.error_message}
-                </p>
-              )}
-            </Card>
-          );
-        })}
-      </div>
-
-      {/* Verification Table */}
-      <Card padding="none" className="overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filter table by company"
-              value={activeTab}
-              onChange={(e) => setActiveTab(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
-            >
-              <option value="All">
-                All Companies ({(companyCounts.All ?? 0).toLocaleString()})
-              </option>
-              {companyEntries.map((entry) => (
-                <option key={entry.slug} value={entry.name}>
-                  {entry.name} ({(companyCounts[entry.name] ?? 0).toLocaleString()})
-                </option>
-              ))}
-            </select>
-            {activeTab !== "All" && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("All")}
-                className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200"
-              >
-                Show All
-              </button>
-            )}
-          </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter title, role, city, skill..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-bold tracking-wider text-slate-500 uppercase">
-              <tr>
-                <th className="px-5 py-3">Company</th>
-                <th className="px-4 py-3">Title &amp; Role</th>
-                <th className="px-4 py-3">Required Years</th>
-                <th className="px-4 py-3">Locations</th>
-                <th className="px-4 py-3">Workplace</th>
-                <th className="px-4 py-3">Skills</th>
-                <th className="px-4 py-3">Posted</th>
-                <th className="px-5 py-3 text-right">Verify</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {loadingPreview ? (
-                <tr>
-                  <td colSpan={8} className="px-6 py-12 text-center text-slate-500">
-                    Loading cached ingestion preview...
-                  </td>
-                </tr>
-              ) : paginatedJobs.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-6 py-14 text-center text-slate-500">
-                    No jobs match the selected filter.
-                  </td>
-                </tr>
-              ) : (
-                paginatedJobs.map((job) => {
-                  const expText = job.experience_label ?? job.experience_range;
-                  return (
-                    <tr
-                      key={`${job.company_name}-${job.external_job_id}`}
-                      className="transition hover:bg-slate-50/80"
-                    >
-                      <td className="px-5 py-3.5 whitespace-nowrap align-top">
-                        <div className="flex items-center gap-2">
-                          <CompanyLogo companyName={job.company_name} size="sm" />
-                          <span className="text-xs font-bold text-slate-900">
-                            {job.company_name}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="max-w-xs px-4 py-3.5 align-top">
-                        <div className="font-semibold text-slate-900">
-                          {job.title}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                          <span className="font-mono">#{job.external_job_id}</span>
-                          {job.normalized_role && (
-                            <Badge variant="neutral" className="py-0 text-[10px]">
-                              {job.normalized_role}
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-3.5 whitespace-nowrap align-top">
-                        {expText ? (
-                          <Badge variant="amber" className="font-mono tabular-nums">
-                            {expText}
-                          </Badge>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
-                      </td>
-
-                      <td className="max-w-xs px-4 py-3.5 align-top">
-                        <div className="flex flex-wrap gap-1">
-                          {(job.city_names?.length
-                            ? job.city_names
-                            : job.locations
-                          ).map((loc) => (
-                            <span
-                              key={loc}
-                              className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700"
-                            >
-                              <MapPin className="h-3 w-3 text-slate-400" />
-                              {loc}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-3.5 whitespace-nowrap align-top">
-                        <Badge variant="neutral">{job.workplace_type}</Badge>
-                      </td>
-
-                      <td className="max-w-xs px-4 py-3.5 align-top">
-                        <div className="flex flex-wrap gap-1">
-                          {job.skills.slice(0, 4).map((skill) => (
-                            <Badge key={skill} variant="indigo" className="rounded-md">
-                              {skill}
-                            </Badge>
-                          ))}
-                          {job.skills.length > 4 && (
-                            <span className="text-[11px] text-slate-400">
-                              +{job.skills.length - 4}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-3.5 font-mono text-xs whitespace-nowrap text-slate-600 tabular-nums align-top">
-                        {job.posted_at ?? "—"}
-                      </td>
-
-                      <td className="px-5 py-3.5 text-right whitespace-nowrap align-top">
-                        <a
-                          href={job.apply_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                        >
-                          Verify
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </a>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {filteredJobs.length > PAGE_SIZE && (
-          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/70 px-5 py-3 text-xs text-slate-600">
-            <div className="tabular-nums">
-              Showing {((safePage - 1) * PAGE_SIZE + 1).toLocaleString()}–
-              {Math.min(safePage * PAGE_SIZE, filteredJobs.length).toLocaleString()}{" "}
-              of {filteredJobs.length.toLocaleString()} jobs
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={safePage <= 1}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 disabled:opacity-45"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                Prev
-              </button>
-              <span className="font-mono font-semibold tabular-nums">
-                {safePage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={safePage >= totalPages}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 disabled:opacity-45"
-              >
-                Next
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
+
+        {/* Pagination Controls */}
+        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+          <span className="text-xs text-slate-500">
+            Page{" "}
+            <strong className="font-semibold text-slate-800 tabular-nums">
+              {page + 1}
+            </strong>{" "}
+            of{" "}
+            <strong className="font-semibold text-slate-800 tabular-nums">
+              {totalPages}
+            </strong>
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || loading}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((p) => (p + 1 < totalPages ? p + 1 : p))}
+              disabled={page + 1 >= totalPages || loading}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
       </Card>
     </div>
   );

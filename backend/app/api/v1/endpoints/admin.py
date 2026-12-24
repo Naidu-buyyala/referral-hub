@@ -2150,3 +2150,222 @@ async def reject_admin_referrer(
     verif.verified_at = None
     await db.commit()
     return {"message": f"Rejected referrer verification for {verif.work_email}."}
+
+
+# ---------------------------------------------------------------------------
+# Fast, paginated /admin/ingest endpoints (single aggregated query, no N+1)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/ingest/companies")
+async def list_ingest_companies(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    search: str | None = Query(default=None),
+    ats_type: str | None = Query(default=None),
+    status_filter: Literal["all", "verified", "partial", "waf", "manual", "failed"] = Query(
+        default="all", alias="status"
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return slim, paginated company ingestion status with a single aggregated query."""
+    from sqlalchemy import case, text
+
+    where_clauses: list[str] = []
+    params: dict[str, Any] = {"limit": limit, "offset": offset}
+
+    if search and search.strip():
+        params["q"] = f"%{search.strip().lower()}%"
+        where_clauses.append(
+            "(lower(c.name) LIKE :q OR lower(COALESCE(c.ats_slug, '')) LIKE :q OR lower(c.slug) LIKE :q)"
+        )
+    if ats_type and ats_type.strip():
+        params["ats_type"] = ats_type.strip().lower()
+        where_clauses.append("lower(COALESCE(c.ats_type, '')) = :ats_type")
+
+    waf_expr = (
+        "(lower(COALESCE(c.ats_type, '')) IN ('playwright_workday', 'scout_indexed') "
+        "OR lower(COALESCE(c.last_sync_message, '')) LIKE '%429%' "
+        "OR lower(COALESCE(c.last_sync_message, '')) LIKE '%403%' "
+        "OR lower(COALESCE(c.last_sync_message, '')) LIKE '%cloudflare%' "
+        "OR lower(COALESCE(c.last_sync_message, '')) LIKE '%blocked by portal%')"
+    )
+    manual_expr = "(lower(COALESCE(c.ats_type, '')) = 'manual')"
+
+    if status_filter == "verified":
+        where_clauses.append("COALESCE(jc.active_jobs_count, 0) > 0")
+    elif status_filter == "partial":
+        where_clauses.append(
+            f"(COALESCE(jc.active_jobs_count, 0) = 0 AND NOT {waf_expr} AND NOT {manual_expr})"
+        )
+    elif status_filter == "waf":
+        where_clauses.append(waf_expr)
+    elif status_filter == "manual":
+        where_clauses.append(manual_expr)
+    elif status_filter == "failed":
+        where_clauses.append("LOWER(COALESCE(c.last_sync_status, '')) = 'error'")
+
+    where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+    cte_sql = """
+        WITH jc AS (
+            SELECT company_id, COUNT(*)::int AS active_jobs_count
+            FROM jobs
+            WHERE is_active = true
+            GROUP BY company_id
+        )
+    """
+
+    # 1. Summary aggregate query (all companies, single pass)
+    summary_sql = f"""
+        {cte_sql}
+        SELECT
+            COUNT(*)::int AS total_companies,
+            COUNT(*) FILTER (WHERE COALESCE(jc.active_jobs_count, 0) > 0)::int AS verified_count,
+            COUNT(*) FILTER (WHERE COALESCE(jc.active_jobs_count, 0) = 0 AND NOT {waf_expr} AND NOT {manual_expr})::int AS partial_count,
+            COUNT(*) FILTER (WHERE {waf_expr})::int AS waf_count,
+            COUNT(*) FILTER (WHERE {manual_expr})::int AS manual_count,
+            COUNT(*) FILTER (WHERE LOWER(COALESCE(c.last_sync_status, '')) = 'error')::int AS failed_count,
+            COALESCE(SUM(COALESCE(jc.active_jobs_count, 0)), 0)::int AS total_active_jobs
+        FROM companies c
+        LEFT JOIN jc ON jc.company_id = c.id
+    """
+    summary_row = (await db.execute(text(summary_sql))).mappings().one()
+
+    # 2. Filtered total count
+    count_sql = f"""
+        {cte_sql}
+        SELECT COUNT(*)::int AS total
+        FROM companies c
+        LEFT JOIN jc ON jc.company_id = c.id
+        {where_sql}
+    """
+    filtered_total = int((await db.execute(text(count_sql), params)).scalar() or 0)
+
+    # 3. Single paginated list query (no N+1, slim columns only)
+    items_sql = f"""
+        {cte_sql}
+        SELECT
+            c.id,
+            c.name,
+            c.slug,
+            c.ats_type,
+            c.ats_slug,
+            c.career_portal_url,
+            COALESCE(jc.active_jobs_count, 0)::int AS active_jobs_count,
+            c.last_sync_status,
+            c.last_sync_message,
+            c.last_synced_at
+        FROM companies c
+        LEFT JOIN jc ON jc.company_id = c.id
+        {where_sql}
+        ORDER BY COALESCE(jc.active_jobs_count, 0) DESC, lower(c.name) ASC
+        LIMIT :limit OFFSET :offset
+    """
+    rows = (await db.execute(text(items_sql), params)).mappings().all()
+
+    # Optional in-memory latency lookup (zero disk/network I/O)
+    latency_by_name: dict[str, int] = {}
+    cached_telemetry = getattr(orchestrator._cached_payload, "telemetry", None) or []
+    for t in cached_telemetry:
+        latency_by_name[t.company] = int(t.latency_ms or 0)
+
+    items = [
+        {
+            "id": str(r["id"]),
+            "name": r["name"],
+            "slug": r["slug"],
+            "ats_type": r["ats_type"],
+            "ats_slug": r["ats_slug"],
+            "career_portal_url": r["career_portal_url"],
+            "active_jobs_count": int(r["active_jobs_count"] or 0),
+            "last_sync_status": r["last_sync_status"],
+            "last_sync_message": r["last_sync_message"],
+            "last_synced_at": r["last_synced_at"].isoformat() if r["last_synced_at"] else None,
+            "last_duration_ms": latency_by_name.get(r["name"], 0),
+        }
+        for r in rows
+    ]
+
+    return {
+        "items": items,
+        "total": filtered_total,
+        "limit": limit,
+        "offset": offset,
+        "summary": {
+            "total_companies": int(summary_row["total_companies"] or 0),
+            "verified_count": int(summary_row["verified_count"] or 0),
+            "partial_count": int(summary_row["partial_count"] or 0),
+            "waf_count": int(summary_row["waf_count"] or 0),
+            "manual_count": int(summary_row["manual_count"] or 0),
+            "failed_count": int(summary_row["failed_count"] or 0),
+            "total_active_jobs": int(summary_row["total_active_jobs"] or 0),
+        },
+    }
+
+
+@router.post("/ingest/companies/{company_slug}/sync", status_code=status.HTTP_202_ACCEPTED)
+async def queue_single_company_sync(
+    company_slug: str,
+    background_tasks: BackgroundTasks,
+    limit_per_company: int = Query(default=250, ge=0, le=500),
+) -> dict[str, Any]:
+    """Queue a single-company sync in the background and return 202 Accepted immediately."""
+    slug_clean = company_slug.strip().lower()
+    background_tasks.add_task(
+        orchestrator.run_ingestion,
+        limit_per_company=limit_per_company,
+        company_slug=slug_clean,
+    )
+    return {
+        "accepted": True,
+        "company_slug": slug_clean,
+        "status": "queued",
+    }
+
+
+@router.post("/ingest/bulk-sync", status_code=status.HTTP_202_ACCEPTED)
+async def trigger_bulk_ats_sync(
+    background_tasks: BackgroundTasks,
+    limit: int | None = Query(default=None, ge=1, le=5000),
+    limit_per_company: int = Query(default=250, ge=0, le=500),
+    only_failed: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Trigger non-blocking parallel chunked bulk ATS sync and return 202 Accepted."""
+    from app.services.ats_sync_service import get_bulk_sync_progress, run_bulk_ats_sync
+
+    current = get_bulk_sync_progress()
+    if current.get("status") == "running":
+        return {"accepted": False, "already_running": True, **current}
+
+    background_tasks.add_task(
+        run_bulk_ats_sync,
+        limit=limit,
+        limit_per_company=limit_per_company,
+        only_failed=only_failed,
+    )
+    return {"accepted": True, "status": "queued", "limit": limit, "only_failed": only_failed}
+
+
+@router.get("/ingest/bulk-sync/status")
+async def get_bulk_ats_sync_status() -> dict[str, Any]:
+    """Return live progress for the running/most recent bulk ATS sync."""
+    from app.services.ats_sync_service import get_bulk_sync_progress
+
+    return get_bulk_sync_progress()
+
+
+@router.get("/ingest/sync-status")
+async def get_ingest_sync_status() -> dict[str, Any]:
+    """Return live bulk sync progress (polled by /admin/ingest banner)."""
+    from app.services.ats_sync_service import get_bulk_sync_progress
+
+    return get_bulk_sync_progress()
+
+
+@router.post("/ingest/sync-cancel")
+async def cancel_ingest_sync() -> dict[str, Any]:
+    """Request clean cancellation of the running bulk ATS sync after its current chunk."""
+    from app.services.ats_sync_service import request_bulk_sync_cancel
+
+    return request_bulk_sync_cancel()

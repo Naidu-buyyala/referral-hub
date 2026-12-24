@@ -116,7 +116,7 @@ def classify_diagnostic_code(exc_or_msg: BaseException | str | None) -> str:
 def resolve_canonical_ats(cfg: CompanyConfig) -> tuple[str, str | None]:
     """Single source of truth mapping a `CompanyConfig` to Postgres `(ats_type, ats_slug)`."""
     ats_type = (cfg.ats_type or "ai_scout").strip().lower()
-    if ats_type in {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "zwayam", "zohorecruit", "recruitee", "rippling", "bamboohr", "successfactors", "manatal", "gem", "recruiterbox", "pinpoint", "teamtailor", "personio", "atlassian"}:
+    if ats_type in {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "zwayam", "zohorecruit", "recruitee", "rippling", "bamboohr", "successfactors", "manatal", "gem", "recruiterbox", "pinpoint", "teamtailor", "personio", "atlassian", "keka", "urbancompany", "playwright_workday", "scout_indexed"}:
         return ats_type, (cfg.ats_board_token or None)
     if cfg.slug == "amazon" or cfg.stage_a_config.get("custom_key") == "amazon":
         return "amazon", "amazon"

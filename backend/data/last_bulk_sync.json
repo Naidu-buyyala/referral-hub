@@ -1,0 +1,18 @@
+{
+  "status": "completed",
+  "total": 841,
+  "processed": 841,
+  "succeeded": 743,
+  "failed": 98,
+  "jobs_upserted": 1030,
+  "rate_per_sec": 13.33,
+  "eta_seconds": 0,
+  "active_workers": 0,
+  "duration_ms": 63071,
+  "current_chunk": 9,
+  "total_chunks": 9,
+  "current_companies": [],
+  "cancel_requested": false,
+  "started_at": "2026-12-23T17:37:23.972709+00:00",
+  "finished_at": "2026-12-23T17:38:27.038233+00:00"
+}

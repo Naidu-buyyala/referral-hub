@@ -30,22 +30,12 @@ import {
   useToast,
 } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import ProInviteCard from "../components/ProInviteCard";
 import type {
   CandidateProfileOut,
   CandidateProfileUpdate,
   ResumeUploadResponse,
 } from "../types/job";
-
-const INDIA_CITIES = [
-  "Bengaluru",
-  "Hyderabad",
-  "Pune",
-  "Chennai",
-  "Gurugram",
-  "Noida",
-  "Mumbai",
-  "Remote",
-];
 
 interface ProfilePageProps {
   onNavigateToLogin: () => void;
@@ -68,6 +58,8 @@ export default function ProfilePage({
   const [experienceYears, setExperienceYears] = useState("0");
   const [currentLocation, setCurrentLocation] = useState("");
   const [preferredLocations, setPreferredLocations] = useState<string[]>([]);
+  const [currentSalaryLpa, setCurrentSalaryLpa] = useState("");
+  const [expectedSalaryLpa, setExpectedSalaryLpa] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
@@ -77,6 +69,7 @@ export default function ProfilePage({
 
   const [saving, setSaving] = useState(false);
   const [uploadingResume, setUploadingResume] = useState(false);
+  const [autoFilling, setAutoFilling] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [showResumeText, setShowResumeText] = useState(false);
   const [detectedSkillsBanner, setDetectedSkillsBanner] = useState<string[]>([]);
@@ -91,6 +84,12 @@ export default function ProfilePage({
     setExperienceYears(String(p.total_experience_years ?? 0));
     setCurrentLocation(p.current_location ?? "");
     setPreferredLocations(p.preferred_locations ?? []);
+    setCurrentSalaryLpa(
+      p.current_salary_lpa != null ? String(p.current_salary_lpa) : ""
+    );
+    setExpectedSalaryLpa(
+      p.expected_salary_lpa != null ? String(p.expected_salary_lpa) : ""
+    );
     setSkills(p.skills ?? []);
     setLinkedinUrl(p.linkedin_url ?? "");
     setGithubUrl(p.github_url ?? "");
@@ -121,7 +120,7 @@ export default function ProfilePage({
     () => [
       {
         label: "Upload PDF Resume",
-        pts: 15,
+        pts: 25,
         done: Boolean(profile?.resume_filename),
       },
       {
@@ -148,11 +147,6 @@ export default function ProfilePage({
         label: "Set Current City",
         pts: 10,
         done: currentLocation.trim().length >= 2,
-      },
-      {
-        label: "Choose Preferred Cities",
-        pts: 10,
-        done: preferredLocations.length >= 1,
       },
       {
         label: "Add LinkedIn URL",
@@ -215,11 +209,34 @@ export default function ProfilePage({
     setSkillInput("");
   }
 
-  function togglePreferredCity(city: string) {
-    if (preferredLocations.includes(city)) {
-      setPreferredLocations(preferredLocations.filter((c) => c !== city));
-    } else {
-      setPreferredLocations([...preferredLocations, city]);
+  async function handleAutofillFromResume() {
+    setAutoFilling(true);
+    try {
+      const res = await authFetch("/api/v1/profile/autofill-from-resume", {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || "Could not auto-fill from resume");
+      }
+      const data: { profile: CandidateProfileOut; updated_fields: string[] } =
+        await res.json();
+      hydrateForm(data.profile);
+      await refreshUser();
+      pushToast({
+        type: "success",
+        title: "Profile Auto-Filled from Resume",
+        description: `Updated ${data.updated_fields.length} fields (${data.updated_fields.join(", ")}). Completion: ${data.profile.completion_percentage}%.`,
+      });
+    } catch (err) {
+      pushToast({
+        type: "error",
+        title: "Auto-Fill Failed",
+        description:
+          err instanceof Error ? err.message : "Could not auto-fill profile.",
+      });
+    } finally {
+      setAutoFilling(false);
     }
   }
 
@@ -233,6 +250,12 @@ export default function ProfilePage({
         total_experience_years: Number(experienceYears) || 0,
         current_location: currentLocation || null,
         preferred_locations: preferredLocations,
+        current_salary_lpa: currentSalaryLpa.trim()
+          ? Number(currentSalaryLpa)
+          : null,
+        expected_salary_lpa: expectedSalaryLpa.trim()
+          ? Number(expectedSalaryLpa)
+          : null,
         skills,
         linkedin_url: linkedinUrl || null,
         github_url: githubUrl || null,
@@ -314,7 +337,8 @@ export default function ProfilePage({
   const meetsGate = pct >= 80;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+      <ProInviteCard />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Sticky Completion Gauge & Checklist */}
         <aside className="lg:col-span-4">
@@ -476,6 +500,45 @@ export default function ProfilePage({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold tracking-wider text-slate-600 uppercase">
+                    Current Salary (LPA){" "}
+                    <span className="font-normal normal-case text-slate-400">
+                      (Optional)
+                    </span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="500"
+                    value={currentSalaryLpa}
+                    onChange={(e) => setCurrentSalaryLpa(e.target.value)}
+                    placeholder="e.g. 12"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold tracking-wider text-slate-600 uppercase">
+                    Expected Salary (LPA){" "}
+                    <span className="font-normal normal-case text-slate-400">
+                      (Optional)
+                    </span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="500"
+                    value={expectedSalaryLpa}
+                    onChange={(e) => setExpectedSalaryLpa(e.target.value)}
+                    placeholder="e.g. 18"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-bold tracking-wider text-slate-600 uppercase">
@@ -516,40 +579,15 @@ export default function ProfilePage({
               </div>
             </Card>
 
-            {/* Section 2: Skills, Cities & Referral Pitch */}
+            {/* Section 2: Skills & Referral Pitch */}
             <Card padding="lg" className="space-y-4">
               <div>
                 <h2 className="font-heading text-base font-bold text-slate-900">
-                  Skills, Target Cities &amp; Pitch
+                  Skills &amp; Pitch
                 </h2>
                 <p className="text-xs text-slate-500">
                   Powers your match score against verified Tier-1 openings.
                 </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold tracking-wider text-slate-600 uppercase">
-                  Preferred India Locations
-                </label>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {INDIA_CITIES.map((city) => {
-                    const active = preferredLocations.includes(city);
-                    return (
-                      <button
-                        key={city}
-                        type="button"
-                        onClick={() => togglePreferredCity(city)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                          active
-                            ? "border-indigo-600 bg-indigo-600 text-white"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                        }`}
-                      >
-                        {city}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
 
               <div>
@@ -699,7 +737,24 @@ export default function ProfilePage({
                     </div>
                     <span className="truncate">{profile.resume_filename}</span>
                   </div>
-                  <Badge variant="emerald">Parsed &amp; Indexed</Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutofillFromResume}
+                      disabled={autoFilling}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+                    >
+                      {autoFilling ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      {autoFilling
+                        ? "Auto-filling..."
+                        : "Auto-fill Complete Profile"}
+                    </button>
+                    <Badge variant="emerald">Parsed &amp; Indexed</Badge>
+                  </div>
                 </div>
 
                 {profile.resume_extracted_text && (

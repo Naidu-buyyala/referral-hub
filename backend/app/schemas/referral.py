@@ -86,6 +86,7 @@ class CreateOrderRequest(BaseModel):
     candidate_pitch: str = Field(..., min_length=10, max_length=2000)
     endorsement_pitch: str | None = Field(default=None, max_length=2000)
     resume_url: str | None = Field(default=None, max_length=500)
+    job_resume_id: UUID | None = None
 
 
 class CreateOrderResponse(BaseModel):
@@ -121,6 +122,7 @@ class PayWithWalletRequest(BaseModel):
     candidate_pitch: str | None = Field(default=None, min_length=10, max_length=2000)
     endorsement_pitch: str | None = Field(default=None, max_length=2000)
     resume_url: str | None = Field(default=None, max_length=500)
+    job_resume_id: UUID | None = None
 
 
 class PaymentTransactionOut(BaseModel):
@@ -194,6 +196,10 @@ class ReferralRequestOut(BaseModel):
     matched_skills: list[str]
     missing_skills: list[str]
     fee_amount_inr: int
+    referrer_payout_inr: int = 70
+    ats_verified: bool = False
+    job_resume_id: UUID | None = None
+    skip_reason: str | None = None
     expires_at: datetime | None = None
     remaining_seconds: int | None = None
     claimed_at: datetime | None = None
