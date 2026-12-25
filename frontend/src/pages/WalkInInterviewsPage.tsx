@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import WalkinDrivePass, {
+  buildGoogleCalendarUrl,
   downloadDriveIcs,
   formatWalkinDateLabel,
 } from "../components/WalkinDrivePass";
@@ -624,13 +625,24 @@ export default function WalkInInterviewsPage({
                       View Drive Pass &amp; Docs
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => downloadDriveIcs(drive)}
+                    <a
+                      href={buildGoogleCalendarUrl(drive)}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                     >
                       <CalendarPlus className="h-3.5 w-3.5" />
-                      Add to Calendar (.ics)
+                      Add to Calendar
+                      <ExternalLink className="h-3 w-3 opacity-70" />
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => downloadDriveIcs(drive)}
+                      title="Download .ics calendar file for Apple/Outlook"
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                    >
+                      .ics
                     </button>
 
                     <a

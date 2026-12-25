@@ -324,6 +324,44 @@ export default function IngestConsolePage() {
     }
   }
 
+  async function handleSyncSection(section: StatusFilter, sectionLabel: string) {
+    if (section === "manual") return;
+    setIsSyncingAll(true);
+    setSyncingSlug(`__section_${section}__`);
+    setErrorBanner(null);
+    try {
+      const qs = new URLSearchParams({
+        limit_per_company: String(limitPerCompany),
+        status: section,
+      });
+      if (colAts && colAts.trim()) {
+        qs.set("ats_type", colAts.trim());
+      }
+      const res = await authFetch(`/api/v1/admin/ingest/bulk-sync?${qs.toString()}`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || `Section sync failed (HTTP ${res.status})`);
+      }
+      const data = await res.json();
+      pushToast({
+        type: "success",
+        title: data.already_running
+          ? "Bulk Sync Already Running"
+          : `Syncing ${sectionLabel} Section (202 Accepted)`,
+        description: "Running in parallel chunks. Live progress updates every 2s.",
+      });
+      await pollSyncStatus();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Section sync could not start.";
+      setErrorBanner(msg);
+      pushToast({ type: "error", title: "Section Sync Failed", description: msg });
+      setIsSyncingAll(false);
+      setSyncingSlug(null);
+    }
+  }
+
   async function handleSyncFailed() {
     setIsSyncingAll(true);
     setSyncingSlug("__failed__");
@@ -750,15 +788,41 @@ export default function IngestConsolePage() {
               {total.toLocaleString()}
             </strong>
           </span>
-          <button
-            type="button"
-            onClick={() => fetchCompanies(true)}
-            disabled={loading}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-600 hover:bg-slate-200/60"
-          >
-            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            {statusFilter !== "all" && statusFilter !== "manual" && total > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const activeTab = tabs.find((t) => t.key === statusFilter);
+                  handleSyncSection(statusFilter, activeTab?.label ?? statusFilter);
+                }}
+                disabled={isSyncingAll}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {syncingSlug === `__section_${statusFilter}__` ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Syncing section...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="h-3 w-3" />
+                    Sync All {tabs.find((t) => t.key === statusFilter)?.label ?? statusFilter} (
+                    {total.toLocaleString()})
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => fetchCompanies(true)}
+              disabled={loading}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-600 hover:bg-slate-200/60"
+            >
+              <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
         </div>
 
         {loading ? (

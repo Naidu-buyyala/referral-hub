@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import CustomJobRequestModal from "./components/CustomJobRequestModal";
 import MobileBottomNav from "./components/MobileBottomNav";
 import Navbar, { type AppRoute } from "./components/Navbar";
@@ -9,11 +9,7 @@ import {
   MobileAppDownloadModal,
   useMobileAppDownload,
 } from "./components/ui";
-import AdminDashboardPage from "./pages/AdminDashboardPage";
-import AdminOperationsPage from "./pages/AdminOperationsPage";
-import AdminLoginPage from "./pages/AdminLoginPage";
 import AuthPage from "./pages/AuthPages";
-import IngestConsolePage from "./pages/IngestConsolePage";
 import LandingPage from "./pages/LandingPage";
 import MyReferralsPage from "./pages/MyReferralsPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -24,6 +20,11 @@ import ReferrerVerifyPage from "./pages/ReferrerVerifyPage";
 import ResumeTailorPage from "./pages/ResumeTailorPage";
 import VerifiedJobsPage from "./pages/VerifiedJobsPage";
 import WalkInInterviewsPage from "./pages/WalkInInterviewsPage";
+
+const AdminDashboardPage = lazy(() => import("./pages/AdminDashboardPage"));
+const AdminOperationsPage = lazy(() => import("./pages/AdminOperationsPage"));
+const AdminLoginPage = lazy(() => import("./pages/AdminLoginPage"));
+const IngestConsolePage = lazy(() => import("./pages/IngestConsolePage"));
 
 function resolveRoute(pathname: string): AppRoute {
   if (pathname.startsWith("/admin/operations")) return "/admin/operations";
@@ -49,6 +50,7 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>(() =>
     resolveRoute(window.location.pathname)
   );
+  const [pathname, setPathname] = useState<string>(() => window.location.pathname);
   const [initialCompanyFilter, setInitialCompanyFilter] = useState<string | null>(
     null
   );
@@ -57,6 +59,7 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      setPathname(window.location.pathname);
       setRoute(resolveRoute(window.location.pathname));
     };
     window.addEventListener("popstate", onPopState);
@@ -66,7 +69,8 @@ export default function App() {
   const navigate = useCallback(
     (target: AppRoute | string, replace = false) => {
       const [pathOnly] = target.split("?");
-      const nextRoute = resolveRoute(pathOnly || "/");
+      const nextPath = pathOnly || "/";
+      const nextRoute = resolveRoute(nextPath);
       const currentFull = window.location.pathname + window.location.search;
       if (currentFull !== target) {
         if (replace) {
@@ -74,13 +78,15 @@ export default function App() {
         } else {
           window.history.pushState(null, "", target);
         }
+        setPathname(nextPath);
         setRoute(nextRoute);
-      } else if (route !== nextRoute) {
+      } else if (route !== nextRoute || pathname !== nextPath) {
+        setPathname(nextPath);
         setRoute(nextRoute);
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
-    [route]
+    [route, pathname]
   );
 
   const redirectToJobs = useCallback(() => {
@@ -88,8 +94,9 @@ export default function App() {
   }, [navigate]);
 
   const scrollToHowItWorks = useCallback(() => {
-    if (route !== "/") {
+    if (route !== "/" || pathname !== "/") {
       window.history.pushState(null, "", "/");
+      setPathname("/");
       setRoute("/");
       window.setTimeout(() => {
         document
@@ -103,10 +110,7 @@ export default function App() {
     }
   }, [route]);
 
-  const tailorMatch =
-    typeof window !== "undefined"
-      ? window.location.pathname.match(/^\/jobs\/([^/]+)\/tailor-resume\/?$/)
-      : null;
+  const tailorMatch = pathname.match(/^\/jobs\/([^/]+)\/tailor-resume\/?$/);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-20 text-slate-900 md:pb-0">
@@ -195,29 +199,37 @@ export default function App() {
 
         {route === "/admin" && (
           <AdminRoute onRedirect={redirectToJobs}>
-            <AdminDashboardPage />
+            <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+              <AdminDashboardPage />
+            </Suspense>
           </AdminRoute>
         )}
 
         {(route as string) === "/admin/login" && (
-          <AdminLoginPage
-            onSuccess={() => navigate("/admin/ingest")}
-            onBackToJobs={() => navigate("/verified-jobs")}
-          />
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+            <AdminLoginPage
+              onSuccess={() => navigate("/admin/ingest")}
+              onBackToJobs={() => navigate("/verified-jobs")}
+            />
+          </Suspense>
         )}
 
         {route === "/admin/operations" && (
           <ProtectedAdminRoute onRedirect={() => navigate("/admin/login" as AppRoute)}>
-            <AdminOperationsPage
-              onNavigateToLogin={() => navigate("/admin/login" as AppRoute)}
-              onNavigateToIngest={() => navigate("/admin/ingest")}
-            />
+            <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+              <AdminOperationsPage
+                onNavigateToLogin={() => navigate("/admin/login" as AppRoute)}
+                onNavigateToIngest={() => navigate("/admin/ingest")}
+              />
+            </Suspense>
           </ProtectedAdminRoute>
         )}
 
         {route === "/admin/ingest" && (
           <ProtectedAdminRoute onRedirect={() => navigate("/admin/login" as AppRoute)}>
-            <IngestConsolePage />
+            <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+              <IngestConsolePage />
+            </Suspense>
           </ProtectedAdminRoute>
         )}
 

@@ -3,10 +3,10 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import router as auth_router
@@ -28,9 +28,10 @@ from app.api.v1.endpoints.admin import router as admin_router
 from app.api.v1.endpoints.insights import router as insights_router
 from app.api.webhooks import router as webhooks_router
 from app.core.config import get_settings
-from app.db.models import User
+from app.core.security import get_optional_current_user, verify_upload_token
+from app.db.models import ReferralProof, ReferralRequest, User
 from app.db.repository import sync_registry_to_db
-from app.db.session import AsyncSessionLocal
+from app.db.session import AsyncSessionLocal, get_db
 from app.fetchers.orchestrator import orchestrator, verify_fetcher_compliance
 from app.schemas.job import IngestResultPayload
 from app.services.maintenance_service import nightly_retention_background_loop
@@ -69,11 +70,15 @@ async def lifespan(_app: FastAPI):
                 task.cancel()
 
 
+_is_dev = settings.env.lower() == "development"
 app = FastAPI(
     title="ReferHub API",
     version="1.0.0",
     description="Verified employee job referral marketplace API",
     lifespan=lifespan,
+    docs_url="/docs" if _is_dev else None,
+    redoc_url="/redoc" if _is_dev else None,
+    openapi_url="/openapi.json" if _is_dev else None,
 )
 
 app.add_middleware(
@@ -87,34 +92,96 @@ app.add_middleware(
 
 @app.exception_handler(SQLAlchemyError)
 async def sqlalchemy_exception_handler(_request: Request, exc: SQLAlchemyError) -> JSONResponse:
-    """Return a structured 503 response when PostgreSQL queries fail."""
+    """Return a clean 503 response without leaking database internals."""
+    logger.error("Database error: %s", type(exc).__name__)
     return JSONResponse(
         status_code=503,
-        content={
-            "detail": (
-                "PostgreSQL query failed (ensure Postgres 16 is running on port 5432 "
-                f"and `alembic upgrade head` has been executed). Details: {type(exc).__name__}"
-            )
-        },
+        content={"detail": "Service temporarily unavailable. Please try again shortly."},
     )
 
 
 @app.exception_handler(OSError)
 async def os_exception_handler(_request: Request, exc: OSError) -> JSONResponse:
-    """Return a structured 503 response when PostgreSQL TCP socket is unreachable."""
+    """Return a clean 503 response without leaking host/port/exception details."""
+    logger.error("Infrastructure I/O error: %s", exc)
     return JSONResponse(
         status_code=503,
-        content={
-            "detail": (
-                "Cannot connect to PostgreSQL on 127.0.0.1:5432. "
-                "Start Docker Desktop (`docker compose up -d --wait`) or local PostgreSQL, "
-                f"then run `alembic upgrade head`. ({exc})"
-            )
-        },
+        content={"detail": "Service temporarily unavailable. Please try again shortly."},
     )
 
 
-app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+@app.get("/uploads/{bucket}/{filename}", include_in_schema=False)
+async def serve_protected_upload(
+    bucket: str,
+    filename: str,
+    t: str | None = Query(default=None),
+    current_user: User | None = Depends(get_optional_current_user),
+    db=Depends(get_db),
+):
+    """Serve resumes and referral proofs only via valid short-lived HMAC token or authorized Bearer user."""
+    if bucket not in ("resumes", "proofs"):
+        raise HTTPException(status_code=404, detail="File not found")
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    base_dir = (UPLOADS_DIR / bucket).resolve()
+    file_path = (base_dir / safe_name).resolve()
+    if file_path.parent != base_dir or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    authorized = verify_upload_token(bucket, safe_name, t)
+    if not authorized:
+        if current_user is None:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        if current_user.is_admin:
+            authorized = True
+        elif bucket == "resumes":
+            if safe_name.startswith(f"{current_user.id}_"):
+                authorized = True
+            else:
+                ref_match = (
+                    await db.execute(
+                        select(ReferralRequest.id).where(
+                            or_(
+                                ReferralRequest.claimed_by_referrer_id == current_user.id,
+                                ReferralRequest.company_id == (
+                                    current_user.referrer_verification.company_id
+                                    if (
+                                        current_user.referrer_verification
+                                        and current_user.referrer_verification.verification_status == "approved"
+                                    )
+                                    else None
+                                ),
+                            ),
+                            ReferralRequest.resume_file_path.ilike(f"%{safe_name}"),
+                        )
+                    )
+                ).scalars().first()
+                authorized = ref_match is not None
+        elif bucket == "proofs":
+            proof_match = (
+                await db.execute(
+                    select(ReferralProof.id)
+                    .join(ReferralRequest, ReferralProof.referral_request_id == ReferralRequest.id)
+                    .where(
+                        ReferralProof.proof_screenshot_path.ilike(f"%{safe_name}"),
+                        or_(
+                            ReferralProof.referrer_id == current_user.id,
+                            ReferralRequest.candidate_id == current_user.id,
+                        ),
+                    )
+                )
+            ).scalars().first()
+            authorized = proof_match is not None
+
+    if not authorized:
+        raise HTTPException(status_code=403, detail="Not authorized to access this file")
+
+    return FileResponse(
+        file_path,
+        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
+    )
 
 app.include_router(auth_router)
 app.include_router(profile_router)

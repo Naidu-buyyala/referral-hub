@@ -4,9 +4,9 @@ from typing import Any
 import httpx
 
 from app.fetchers.base import BaseCompanyFetcher
+from app.fetchers.experience_parser import extract_experience_range as parse_experience_range
 from app.fetchers.utils import (
     DEFAULT_HEADERS,
-    extract_experience_range,
     extract_skills,
     normalize_india_locations,
     normalize_workplace_type,
@@ -88,16 +88,13 @@ class OracleFetcher(BaseCompanyFetcher):
             if total_available is not None and offset >= total_available:
                 break
 
-        sem = asyncio.Semaphore(8)
+        sem = asyncio.Semaphore(4)
 
-        async def enrich(idx: int, req: dict[str, Any]) -> NormalizedJob | None:
-            fetch_detail = idx < self.MAX_DETAIL_ENRICHMENTS
-            if fetch_detail:
-                async with sem:
-                    return await self._normalize_requisition(client, req, fetch_detail=True)
-            return await self._normalize_requisition(client, req, fetch_detail=False)
+        async def enrich(req: dict[str, Any]) -> NormalizedJob | None:
+            async with sem:
+                return await self._normalize_requisition(client, req, fetch_detail=True)
 
-        results = await asyncio.gather(*(enrich(i, req) for i, req in enumerate(requisitions)))
+        results = await asyncio.gather(*(enrich(req) for req in requisitions))
         return [job for job in results if job is not None], total_available
 
     async def _normalize_requisition(
@@ -144,17 +141,14 @@ class OracleFetcher(BaseCompanyFetcher):
         if not locations:
             locations = ["India"]
 
-        quals_text = strip_html(
-            detail.get("ExternalQualificationsStr") or req.get("ExternalQualificationsStr")
-        )
-        resp_text = strip_html(
-            detail.get("ExternalResponsibilitiesStr") or req.get("ExternalResponsibilitiesStr")
-        )
-        desc_text = strip_html(
-            detail.get("ExternalDescriptionStr")
-            or detail.get("ShortDescriptionStr")
-            or req.get("ShortDescriptionStr")
-        )
+        from app.services.job_description_hydrator import compose_oracle_cloud_description
+
+        full_desc = compose_oracle_cloud_description(detail) if detail else ""
+        if not full_desc:
+            full_desc = strip_html(
+                detail.get("ShortDescriptionStr") or req.get("ShortDescriptionStr")
+            )
+        exp_parsed = parse_experience_range(title=title, description=full_desc)
 
         workplace_raw = (
             detail.get("WorkplaceType")
@@ -164,7 +158,7 @@ class OracleFetcher(BaseCompanyFetcher):
         workplace_type = normalize_workplace_type(
             str(workplace_raw) if workplace_raw else None,
             title,
-            desc_text,
+            full_desc[:400],
         )
 
         apply_url = (
@@ -177,10 +171,15 @@ class OracleFetcher(BaseCompanyFetcher):
             external_job_id=ext_id,
             company_name=self.company_name,
             title=title,
+            description=full_desc[:12000] if full_desc else None,
             locations=locations,
             workplace_type=workplace_type,
-            experience_range=extract_experience_range(quals_text, resp_text, desc_text),
-            skills=extract_skills(title, quals_text, resp_text, desc_text),
+            experience_range=exp_parsed.experience_label,
+            experience_min_years=exp_parsed.min_experience_years,
+            experience_max_years=exp_parsed.max_experience_years,
+            experience_label=exp_parsed.experience_label,
+            seniority_level=exp_parsed.seniority_level,
+            skills=extract_skills(title, full_desc[:3500]),
             apply_url=apply_url,
             posted_at=parse_date_to_iso(posted_raw),
         )

@@ -18,6 +18,7 @@ from app.db.models import (
     ReferralProof,
     ReferralRequest,
     User,
+    UserNotification,
 )
 from app.db.session import get_db
 from app.schemas.payout import (
@@ -46,7 +47,9 @@ def compute_upcoming_saturday(dt: datetime) -> date:
 
 
 def _proof_public_url(path_str: str) -> str:
-    return f"/uploads/proofs/{Path(path_str).name}"
+    from app.core.security import sign_upload_url
+
+    return sign_upload_url("proofs", Path(path_str).name)
 
 
 @router.post("/api/v1/referrals/{request_id}/submit-proof", response_model=ReferralRequestOut)
@@ -133,6 +136,18 @@ async def submit_referral_proof(
 
     req.status = "referral_submitted"
     req.submitted_at = now
+    ref_full = await _load_full_referral(db, req.id)
+    db.add(
+        UserNotification(
+            user_id=ref_full.candidate_id,
+            title=f"Referral Proof Submitted: {ref_full.company.name}",
+            message=(
+                f"Proof was uploaded for '{ref_full.job.title}'. Watch your email/spam "
+                f"for the official portal invite and confirm once received."
+            ),
+            link_url="/my-referrals",
+        )
+    )
     await db.commit()
 
     refreshed = await _load_full_referral(db, req.id)
@@ -240,6 +255,8 @@ async def approve_referral_proof(
         .options(
             selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.payment_transaction),
             selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.payout_entry),
+            selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.company),
+            selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.job),
         )
         .where(ReferralProof.id == proof_id)
     )
@@ -288,6 +305,31 @@ async def approve_referral_proof(
         )
         db.add(ledger)
 
+    company_name = req.company.name if req.company else "Target Company"
+    job_title = req.job.title if req.job else "your role"
+    db.add(
+        UserNotification(
+            user_id=req.candidate_id,
+            title=f"Referral Verified: {company_name}",
+            message=(
+                f"Admin verified your referral proof for '{job_title}'. "
+                f"Check your email/spam for the company referral link."
+            ),
+            link_url="/my-referrals",
+        )
+    )
+    db.add(
+        UserNotification(
+            user_id=proof.referrer_id,
+            title=f"Proof Approved: ₹{net_payout} Scheduled",
+            message=(
+                f"Your referral proof for '{job_title}' at {company_name} is approved. "
+                f"₹{net_payout} is scheduled for the Saturday ({sat_date}) payout batch."
+            ),
+            link_url="/referrer/earnings",
+        )
+    )
+
     await db.commit()
 
     return AdminProofActionResponse(
@@ -312,7 +354,9 @@ async def reject_referral_proof(
     stmt = (
         select(ReferralProof)
         .options(
-            selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.payment_transaction)
+            selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.payment_transaction),
+            selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.company),
+            selectinload(ReferralProof.referral_request).selectinload(ReferralRequest.job),
         )
         .where(ReferralProof.id == proof_id)
     )
@@ -337,6 +381,20 @@ async def reject_referral_proof(
     # Give at least a 2-hour grace window so SLA worker doesn't immediately refund before re-upload
     if req.expires_at is None or req.expires_at < now + timedelta(hours=2):
         req.expires_at = now + timedelta(hours=2)
+
+    company_name = req.company.name if req.company else "Target Company"
+    job_title = req.job.title if req.job else "this role"
+    db.add(
+        UserNotification(
+            user_id=proof.referrer_id,
+            title=f"Action Needed: Resubmit Proof ({company_name})",
+            message=(
+                f"Proof for '{job_title}' was rejected: {proof.rejection_reason}. "
+                f"Please re-upload valid proof within 2 hours."
+            ),
+            link_url="/referrer/inbox",
+        )
+    )
 
     await db.commit()
 

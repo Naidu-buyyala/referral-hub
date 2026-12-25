@@ -45,6 +45,39 @@ function Test-PortOpen {
     }
 }
 
+function Stop-PortListener {
+    param([int]$Port, [string]$Label)
+    $pids = @()
+    try {
+        $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop
+        $pids = $conns | Select-Object -ExpandProperty OwningProcess -Unique
+    } catch {
+        $lines = netstat -ano | Select-String ":$Port\s+.*LISTENING\s+(\d+)"
+        foreach ($ln in $lines) {
+            if ($ln.Matches.Count -gt 0) {
+                $pids += [int]$ln.Matches[0].Groups[1].Value
+            }
+        }
+        $pids = $pids | Select-Object -Unique
+    }
+
+    $stoppedAny = $false
+    foreach ($procId in $pids) {
+        if ($procId -gt 0 -and $procId -ne $PID) {
+            Write-Host "      Stopping existing $Label process (PID $procId) on port $Port..." -ForegroundColor Yellow
+            & taskkill /PID $procId /T /F 2>$null | Out-Null
+            $stoppedAny = $true
+        }
+    }
+
+    if ($stoppedAny) {
+        for ($i = 0; $i -lt 20; $i++) {
+            if (-not (Test-PortOpen -Port $Port)) { break }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
 $StartedPgHere = $false
 $BackendProc = $null
 $FrontendProc = $null
@@ -114,67 +147,65 @@ try {
     }
     Write-Host "      Database schema is up to date" -ForegroundColor Green
 
-    # 3. FastAPI Backend
+    # 3. FastAPI Backend (always kill stale listener and start fresh)
     if (Test-PortOpen -Port 8000) {
-        Write-Host "[3/4] Backend already listening on http://127.0.0.1:8000" -ForegroundColor Green
-    } else {
-        Write-Host "[3/4] Starting FastAPI backend on http://127.0.0.1:8000..." -ForegroundColor Yellow
-        $BackendProc = Start-Process -FilePath $VenvPython `
-            -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000" `
-            -WorkingDirectory $BackendDir `
-            -WindowStyle Hidden `
-            -RedirectStandardOutput $BackendLog `
-            -RedirectStandardError $BackendErrLog `
-            -PassThru
-
-        $backendReady = $false
-        for ($i = 0; $i -lt 40; $i++) {
-            if ($BackendProc.HasExited) {
-                $errTail = if (Test-Path $BackendErrLog) { (Get-Content $BackendErrLog -Tail 25) -join "`n" } else { "" }
-                throw "FastAPI backend exited unexpectedly.`n$errTail"
-            }
-            if (Test-PortOpen -Port 8000) {
-                $backendReady = $true
-                break
-            }
-            Start-Sleep -Milliseconds 500
-        }
-        if (-not $backendReady) {
-            throw "FastAPI backend timed out starting on port 8000. Check: $BackendErrLog"
-        }
-        Write-Host "      Backend API ready at http://127.0.0.1:8000" -ForegroundColor Green
+        Stop-PortListener -Port 8000 -Label "Backend"
     }
+    Write-Host "[3/4] Starting FastAPI backend on http://127.0.0.1:8000..." -ForegroundColor Yellow
+    $BackendProc = Start-Process -FilePath $VenvPython `
+        -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000" `
+        -WorkingDirectory $BackendDir `
+        -WindowStyle Hidden `
+        -RedirectStandardOutput $BackendLog `
+        -RedirectStandardError $BackendErrLog `
+        -PassThru
 
-    # 4. Vite Frontend
+    $backendReady = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        if ($BackendProc.HasExited) {
+            $errTail = if (Test-Path $BackendErrLog) { (Get-Content $BackendErrLog -Tail 25) -join "`n" } else { "" }
+            throw "FastAPI backend exited unexpectedly.`n$errTail"
+        }
+        if (Test-PortOpen -Port 8000) {
+            $backendReady = $true
+            break
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $backendReady) {
+        throw "FastAPI backend timed out starting on port 8000. Check: $BackendErrLog"
+    }
+    Write-Host "      Backend API ready at http://127.0.0.1:8000" -ForegroundColor Green
+
+    # 4. Vite Frontend (always kill stale listener and start fresh)
     if (Test-PortOpen -Port 5173) {
-        Write-Host "[4/4] Frontend already listening on http://127.0.0.1:5173" -ForegroundColor Green
-    } else {
-        Write-Host "[4/4] Starting Vite React frontend on http://127.0.0.1:5173..." -ForegroundColor Yellow
-        $FrontendProc = Start-Process -FilePath "cmd.exe" `
-            -ArgumentList "/c", "npm run dev -- --host 127.0.0.1 --port 5173" `
-            -WorkingDirectory $FrontendDir `
-            -WindowStyle Hidden `
-            -RedirectStandardOutput $FrontendLog `
-            -RedirectStandardError $FrontendErrLog `
-            -PassThru
-
-        $frontendReady = $false
-        for ($i = 0; $i -lt 40; $i++) {
-            if ($FrontendProc.HasExited) {
-                $errTail = if (Test-Path $FrontendErrLog) { (Get-Content $FrontendErrLog -Tail 25) -join "`n" } else { "" }
-                throw "Vite frontend exited unexpectedly.`n$errTail"
-            }
-            if (Test-PortOpen -Port 5173) {
-                $frontendReady = $true
-                break
-            }
-            Start-Sleep -Milliseconds 500
-        }
-        if (-not $frontendReady) {
-            throw "Vite frontend timed out starting on port 5173. Check: $FrontendErrLog"
-        }
-        Write-Host "      Frontend ready at http://127.0.0.1:5173" -ForegroundColor Green
+        Stop-PortListener -Port 5173 -Label "Frontend"
     }
+    Write-Host "[4/4] Starting Vite React frontend on http://127.0.0.1:5173..." -ForegroundColor Yellow
+    $FrontendProc = Start-Process -FilePath "cmd.exe" `
+        -ArgumentList "/c", "npm run dev -- --host 127.0.0.1 --port 5173" `
+        -WorkingDirectory $FrontendDir `
+        -WindowStyle Hidden `
+        -RedirectStandardOutput $FrontendLog `
+        -RedirectStandardError $FrontendErrLog `
+        -PassThru
+
+    $frontendReady = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        if ($FrontendProc.HasExited) {
+            $errTail = if (Test-Path $FrontendErrLog) { (Get-Content $FrontendErrLog -Tail 25) -join "`n" } else { "" }
+            throw "Vite frontend exited unexpectedly.`n$errTail"
+        }
+        if (Test-PortOpen -Port 5173) {
+            $frontendReady = $true
+            break
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $frontendReady) {
+        throw "Vite frontend timed out starting on port 5173. Check: $FrontendErrLog"
+    }
+    Write-Host "      Frontend ready at http://127.0.0.1:5173" -ForegroundColor Green
 
     Write-Host ""
     Write-Host "ReferHub is running!" -ForegroundColor Cyan

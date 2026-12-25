@@ -250,7 +250,7 @@ async def tailor_job_resume(
     else:
         sections = generated["tailored_sections"]
     tpl_id = "classic"
-    if edits and edits.template_id and edits.template_id.strip().lower() in ("classic", "modern", "executive", "market"):
+    if edits and edits.template_id and edits.template_id.strip().lower() in ("classic", "modern", "market"):
         tpl_id = edits.template_id.strip().lower()
     elif existing and existing.template_id:
         tpl_id = existing.template_id
@@ -291,26 +291,6 @@ async def tailor_job_resume(
     rescore = compute_ats_score(sections, job, profile=profile)
     live_tailored_score = int(rescore["overall_score"])
     live_missing = rescore["missing_required"]
-
-    if existing:
-        existing.base_score = generated["base_score"]
-        existing.tailored_score = live_tailored_score
-        existing.template_id = tpl_id
-        existing.missing_keywords = live_missing
-        existing.tailored_sections = sections
-        jr = existing
-    else:
-        jr = JobResume(
-            user_id=current_user.id,
-            job_id=job.id,
-            base_score=generated["base_score"],
-            tailored_score=live_tailored_score,
-            template_id=tpl_id,
-            missing_keywords=live_missing,
-            tailored_sections=sections,
-            interview_prep={},
-        )
-        db.add(jr)
 
     # Only persist to DB when explicit edits are submitted (`Save & Re-Score` / `Attach`).
     # Opening the page without edits will NOT auto-save anything if the user clicks Back.
@@ -373,13 +353,58 @@ async def tailor_job_resume(
         for b in (e.get("bullets") or [])
     }
 
+    cur_skill_groups_norm = [
+        (
+            str(g.get("category") or "").strip().lower(),
+            [str(it).strip().lower() for it in (g.get("items") or [])],
+        )
+        for g in (sections.get("skills") or [])
+        if isinstance(g, dict)
+    ]
+    cur_exps = [e for e in (sections.get("experience") or []) if isinstance(e, dict)]
+    cur_projs = [p for p in (sections.get("projects") or []) if isinstance(p, dict)]
+
+    from app.services.pro_service import _simulate_suggestion_delta
+
     tagged_suggestions = []
     for s in generated.get("suggestions", []):
         kind = s.get("kind")
         is_applied = False
-        if kind == "summary" and str(s.get("suggested_text") or "").strip().lower() == cur_summary_low:
-            is_applied = True
-        tagged_suggestions.append({**s, "applied": is_applied})
+        if kind == "summary":
+            sug_sum = str(s.get("suggested_text") or "").strip().lower()
+            is_applied = bool(sug_sum and (sug_sum == cur_summary_low or sug_sum.rstrip(".") in cur_summary_low))
+        elif kind == "skills_reorder":
+            sug_groups = s.get("suggested_skill_groups") or []
+            sug_norm = [
+                (
+                    str(g.get("category") or "").strip().lower(),
+                    [str(it).strip().lower() for it in (g.get("items") or [])],
+                )
+                for g in sug_groups
+                if isinstance(g, dict)
+            ]
+            if sug_norm and len(sug_norm) == len(cur_skill_groups_norm):
+                is_applied = sug_norm == cur_skill_groups_norm
+        elif kind == "bullet":
+            sug_bul = str(s.get("suggested_text") or "").strip().lower()
+            is_applied = bool(sug_bul and sug_bul in cur_bullets_low)
+        elif kind == "reorder":
+            ei = s.get("exp_index")
+            sug_bul = str(s.get("suggested_text") or "").strip().lower()
+            if isinstance(ei, int) and 0 <= ei < len(cur_exps):
+                bullets0 = cur_exps[ei].get("bullets") or []
+                is_applied = bool(bullets0 and str(bullets0[0]).strip().lower() == sug_bul)
+        elif kind == "project_reorder":
+            label = str(s.get("suggested_text") or "")
+            if cur_projs:
+                top_name = str(cur_projs[0].get("name") or "").strip().lower()
+                is_applied = bool(top_name and f"'{top_name}'" in label.lower())
+        item_pts = int(s.get("estimated_points") or 0)
+        if not is_applied and (existing or edits is not None) and kind in ("summary", "bullet", "skill") and not str(s.get("id") or "").startswith("humanize-"):
+            item_pts = _simulate_suggestion_delta(sections, job, profile, live_tailored_score, s, is_roadmap=False)
+        elif is_applied:
+            item_pts = 0
+        tagged_suggestions.append({**s, "estimated_points": item_pts, "applied": is_applied})
 
     tagged_roadmap = []
     for st in generated.get("roadmap_to_95", []):
@@ -396,8 +421,24 @@ async def tailor_job_resume(
             is_applied = bool(dbul and dbul in cur_bullets_low)
         elif kind == "roadmap_summary":
             dsum = str(st.get("draft_summary") or "").strip().lower()
-            is_applied = bool(dsum and dsum == cur_summary_low)
-        tagged_roadmap.append({**st, "applied": is_applied})
+            tail = dsum.split(". ")[-1].strip().rstrip(".") if dsum else ""
+            is_applied = bool(
+                dsum and (
+                    dsum == cur_summary_low
+                    or dsum.rstrip(".") in cur_summary_low
+                    or (len(tail) >= 24 and tail in cur_summary_low)
+                )
+            )
+        rm_pts = int(st.get("estimated_points") or 0)
+        rm_impact = st.get("impact")
+        if kind != "roadmap_info" and (existing or edits is not None):
+            if is_applied:
+                rm_pts = 0
+                rm_impact = "Applied"
+            else:
+                rm_pts = _simulate_suggestion_delta(sections, job, profile, live_tailored_score, st, is_roadmap=True)
+                rm_impact = f"+{rm_pts}% ATS" if rm_pts > 0 else "Shortlist Polish"
+        tagged_roadmap.append({**st, "estimated_points": rm_pts, "impact": rm_impact, "applied": is_applied})
 
     return {
         "id": jr_id_str,
@@ -514,7 +555,7 @@ async def set_tailored_as_default_profile_resume(
         sections["custom_sections"] = edits.custom_sections
 
     tpl = (edits.template_id or "classic").strip().lower()
-    if tpl not in ("classic", "modern", "executive", "market"):
+    if tpl not in ("classic", "modern", "market"):
         tpl = "classic"
 
     pdf_bytes = generate_ats_pdf_bytes(
@@ -536,17 +577,56 @@ async def set_tailored_as_default_profile_resume(
         if isinstance(g, dict)
         for it in (g.get("items") or [])
     ]
-    extracted_lines = [str(sections.get("summary") or "")]
-    if flat_skills:
-        extracted_lines.append("Technical Skills: " + ", ".join(flat_skills))
-    for e in (sections.get("experience") or []):
-        if isinstance(e, dict):
-            extracted_lines.append(f"{e.get('title', '')} - {e.get('company', '')} {e.get('dates', '')}".strip())
-            extracted_lines.extend(f"- {b}" for b in (e.get("bullets") or []))
-    for p in (sections.get("projects") or []):
-        if isinstance(p, dict):
-            extracted_lines.append(f"{p.get('name', '')} ({p.get('tech_stack', '')})".strip())
-            extracted_lines.extend(f"- {b}" for b in (p.get("bullets") or []))
+    extracted_lines: list[str] = []
+    if str(sections.get("summary") or "").strip():
+        extracted_lines.extend(["SUMMARY", str(sections.get("summary") or "").strip()])
+    if sections.get("skills"):
+        extracted_lines.append("TECHNICAL SKILLS")
+        for g in (sections.get("skills") or []):
+            if isinstance(g, dict) and (g.get("items") or []):
+                cat = str(g.get("category") or "Skills").strip()
+                items_str = ", ".join(str(it) for it in (g.get("items") or []))
+                extracted_lines.append(f"{cat}: {items_str}")
+    if sections.get("experience"):
+        extracted_lines.append("WORK EXPERIENCE")
+        for e in (sections.get("experience") or []):
+            if isinstance(e, dict):
+                e_title = str(e.get("title") or "").strip()
+                e_comp = str(e.get("company") or "").strip()
+                e_loc = str(e.get("location") or "").strip()
+                e_dates = str(e.get("dates") or "").strip()
+                right = ", ".join(x for x in (e_comp, e_loc) if x)
+                header = f"{e_title} | {right}".strip(" |") if right else e_title
+                if e_dates:
+                    header = f"{header} {e_dates}".strip()
+                if header:
+                    extracted_lines.append(header)
+                extracted_lines.extend(f"- {b}" for b in (e.get("bullets") or []))
+    if sections.get("projects"):
+        extracted_lines.append("PROJECTS")
+        for p in (sections.get("projects") or []):
+            if isinstance(p, dict):
+                tech = f" ({p.get('tech_stack')})" if p.get("tech_stack") else ""
+                extracted_lines.append(f"{p.get('name', '')}{tech}".strip())
+                extracted_lines.extend(f"- {b}" for b in (p.get("bullets") or []))
+    if sections.get("education"):
+        extracted_lines.append("EDUCATION")
+        for ed in (sections.get("education") or []):
+            if isinstance(ed, dict):
+                inst = str(ed.get("institution") or "").strip()
+                deg = str(ed.get("degree") or "").strip()
+                dt = str(ed.get("dates") or "").strip()
+                gr = str(ed.get("grade") or "").strip()
+                if inst or deg:
+                    extracted_lines.append(" | ".join(x for x in (inst, dt) if x))
+                    if deg or gr:
+                        extracted_lines.append(" | ".join(x for x in (deg, gr) if x))
+    if sections.get("certifications"):
+        extracted_lines.append("CERTIFICATIONS")
+        for c in (sections.get("certifications") or []):
+            if isinstance(c, dict) and str(c.get("name") or "").strip():
+                det = f" - {c.get('details')}" if c.get("details") else ""
+                extracted_lines.append(f"- {c.get('name')}{det}")
 
     profile.resume_file_path = str(dest_path)
     profile.resume_extracted_text = "\n".join(ln for ln in extracted_lines if ln.strip())
@@ -635,7 +715,7 @@ async def download_tailored_resume_pdf(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
 
     tpl = (template or jr.template_id or "classic").strip().lower()
-    if tpl not in ("classic", "modern", "executive"):
+    if tpl not in ("classic", "modern", "market"):
         tpl = "classic"
     if template and tpl != jr.template_id:
         jr.template_id = tpl

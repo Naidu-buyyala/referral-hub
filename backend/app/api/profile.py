@@ -152,12 +152,14 @@ async def upload_resume_pdf(
         await db.commit()
         await db.refresh(profile)
 
+    from app.core.security import sign_upload_url
+
     return ResumeUploadResponse(
         profile=serialize_profile(profile),
         detected_skills=detected_skills,
         extracted_chars=len(extracted_text),
         resume_filename=dest_name,
-        resume_url=f"/uploads/resumes/{dest_name}",
+        resume_url=sign_upload_url("resumes", dest_name),
         saved_to_profile=save_to_profile,
     )
 

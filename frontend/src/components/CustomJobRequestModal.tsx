@@ -55,7 +55,8 @@ export default function CustomJobRequestModal({
   const [loadingCompanies, setLoadingCompanies] = useState(true);
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false);
   const [companySearch, setCompanySearch] = useState("");
-  const [selectedSlug, setSelectedSlug] = useState("google");
+  const [selectedSlug, setSelectedSlug] = useState("");
+  const [selectedCompanyObj, setSelectedCompanyObj] = useState<SupportedCompanyOut | null>(null);
   const [customCompanyName, setCustomCompanyName] = useState("");
 
   const [externalJobId, setExternalJobId] = useState("");
@@ -77,7 +78,7 @@ export default function CustomJobRequestModal({
     let active = true;
     const timer = window.setTimeout(() => {
       const q = companySearch.trim();
-      const qs = new URLSearchParams({ limit: "50" });
+      const qs = new URLSearchParams({ limit: "50", include_domains: "true" });
       if (q) qs.set("search", q);
       fetch(apiUrl(`/api/v1/companies?${qs.toString()}`))
         .then((res) => (res.ok ? res.json() : null))
@@ -90,7 +91,10 @@ export default function CustomJobRequestModal({
                   c.name.toLowerCase() === initialCompanyName.toLowerCase() ||
                   c.slug.toLowerCase() === initialCompanyName.toLowerCase()
               );
-              if (match) setSelectedSlug(match.slug);
+              if (match) {
+                setSelectedSlug(match.slug);
+                setSelectedCompanyObj(match);
+              }
             }
           }
         })
@@ -107,10 +111,12 @@ export default function CustomJobRequestModal({
 
   const selectedCompany = useMemo(
     () =>
-      selectedSlug === "__other__"
+      selectedSlug === "__other__" || !selectedSlug
         ? null
-        : companies.find((c) => c.slug === selectedSlug) ?? companies[0] ?? null,
-    [companies, selectedSlug]
+        : selectedCompanyObj && selectedCompanyObj.slug === selectedSlug
+          ? selectedCompanyObj
+          : companies.find((c) => c.slug === selectedSlug) ?? null,
+    [companies, selectedSlug, selectedCompanyObj]
   );
 
   const filteredCompanies = useMemo(() => {
@@ -151,7 +157,8 @@ export default function CustomJobRequestModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           apply_url: applyUrl.trim(),
-          company_slug: selectedSlug === "__other__" ? undefined : selectedSlug,
+          company_slug:
+            selectedSlug === "__other__" || !selectedSlug ? undefined : selectedSlug,
           company_name:
             selectedSlug === "__other__"
               ? customCompanyName.trim() || undefined
@@ -195,6 +202,11 @@ export default function CustomJobRequestModal({
     }
     if (!meetsProfileGate) {
       onGoToProfile();
+      return;
+    }
+    if (!selectedSlug) {
+      setErrorMsg("Search and select a Target Company first.");
+      setCompanyDropdownOpen(true);
       return;
     }
     if (selectedSlug === "__other__" && customCompanyName.trim().length < 2) {
@@ -341,8 +353,9 @@ export default function CustomJobRequestModal({
                   )}
                 </span>
               ) : (
-                <span className="text-slate-400">
-                  {loadingCompanies ? "Loading companies..." : "Select company"}
+                <span className="flex items-center gap-2 text-slate-400">
+                  <Search className="h-3.5 w-3.5 shrink-0" />
+                  {loadingCompanies ? "Loading companies..." : "Search and select a company..."}
                 </span>
               )}
               <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
@@ -371,6 +384,7 @@ export default function CustomJobRequestModal({
                         type="button"
                         onClick={() => {
                           setSelectedSlug(c.slug);
+                          setSelectedCompanyObj(c);
                           setCompanyDropdownOpen(false);
                           setCompanySearch("");
                         }}
@@ -416,6 +430,7 @@ export default function CustomJobRequestModal({
                         setCustomCompanyName(companySearch.trim());
                       }
                       setSelectedSlug("__other__");
+                      setSelectedCompanyObj(null);
                       setCompanyDropdownOpen(false);
                       setCompanySearch("");
                     }}
@@ -472,7 +487,11 @@ export default function CustomJobRequestModal({
                 required
                 value={applyUrl}
                 onChange={(e) => setApplyUrl(e.target.value)}
-                placeholder="https://www.google.com/about/careers/applications/jobs/results/..."
+                placeholder={
+                  selectedCompany?.career_portal_url
+                    ? `${selectedCompany.career_portal_url}`
+                    : "https://careers.company.com/jobs/..."
+                }
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
               />
             </div>

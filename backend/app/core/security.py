@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import time
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -42,6 +45,29 @@ def create_access_token(user_id: UUID, email: str) -> str:
         "exp": expire,
     }
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def sign_upload_url(bucket: str, filename: str, ttl_seconds: int = 3600) -> str:
+    """Return a relative /uploads/{bucket}/{filename}?t=<exp>.<sig> URL valid for ttl_seconds."""
+    exp = int(time.time()) + ttl_seconds
+    msg = f"{bucket}/{filename}:{exp}".encode("utf-8")
+    sig = hmac.new(settings.jwt_secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32]
+    return f"/uploads/{bucket}/{filename}?t={exp}.{sig}"
+
+
+def verify_upload_token(bucket: str, filename: str, token: str | None) -> bool:
+    """Verify a short-lived HMAC token for /uploads/{bucket}/{filename}."""
+    if not token or "." not in token:
+        return False
+    exp_str, provided_sig = token.split(".", 1)
+    if not exp_str.isdigit() or not provided_sig:
+        return False
+    exp = int(exp_str)
+    if exp < int(time.time()):
+        return False
+    msg = f"{bucket}/{filename}:{exp}".encode("utf-8")
+    expected_sig = hmac.new(settings.jwt_secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32]
+    return hmac.compare_digest(provided_sig, expected_sig)
 
 
 def decode_access_token(token: str) -> dict:

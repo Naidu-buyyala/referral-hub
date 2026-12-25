@@ -196,7 +196,7 @@ class ReferralRequestOut(BaseModel):
     matched_skills: list[str]
     missing_skills: list[str]
     fee_amount_inr: int
-    referrer_payout_inr: int = 70
+    referrer_payout_inr: int | None = None
     ats_verified: bool = False
     job_resume_id: UUID | None = None
     skip_reason: str | None = None

@@ -190,7 +190,7 @@ export default function ReferrerInboxPage({
       <div className="mx-auto max-w-xl px-4 py-16">
         <EmptyState
           title="Sign in to access Referrer Inbox"
-          description="Approved verified referrers can review matched candidates, claim requests, and earn ₹399 per verified referral."
+          description="Approved verified referrers can review matched candidates, claim requests, and earn rewards per verified referral."
           icon={<Inbox className="h-8 w-8" />}
           action={
             <button
@@ -246,7 +246,7 @@ export default function ReferrerInboxPage({
             </div>
             <p className="mt-1 text-sm text-slate-500">
               Claim matched candidates, submit referrals in {companyName}&apos;s portal,
-              and upload proof to earn ₹399/referral.
+              and upload proof to earn per verified referral.
             </p>
           </div>
         </div>
@@ -345,7 +345,7 @@ export default function ReferrerInboxPage({
                           )}
                         {isSubmitted && proof?.review_status === "approved" && (
                           <Badge variant="emerald">
-                            Approved • ₹399 Scheduled for Saturday
+                            Approved • ₹{req.referrer_payout_inr ?? 70} Scheduled for Saturday
                           </Badge>
                         )}
                       </div>
@@ -356,7 +356,7 @@ export default function ReferrerInboxPage({
                       <p className="text-xs text-slate-500">
                         {req.job_locations.join(" • ")} • Your Net Payout:{" "}
                         <span className="font-mono font-bold text-emerald-700 tabular-nums">
-                          ₹{Math.max(0, req.fee_amount_inr - 100)}
+                          ₹{req.referrer_payout_inr ?? 70}
                         </span>
                       </p>
                     </div>
@@ -369,6 +369,20 @@ export default function ReferrerInboxPage({
                         <Timer className="h-4 w-4 text-amber-600" />
                         <span className="font-mono text-sm font-bold tabular-nums">
                           {formatCountdown(req.expires_at, nowMs)}
+                        </span>
+                      </div>
+                    )}
+                    {isClaimed && req.claimed_at && (
+                      <div className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-800">
+                        <Timer className="h-3 w-3 text-rose-600" />
+                        <span>Claim lock:</span>
+                        <span className="font-mono tabular-nums">
+                          {formatCountdown(
+                            new Date(
+                              new Date(req.claimed_at).getTime() + 4 * 60 * 60 * 1000
+                            ).toISOString(),
+                            nowMs
+                          )}
                         </span>
                       </div>
                     )}

@@ -35,6 +35,11 @@ _BOT_CHALLENGE_RE = re.compile(
     re.IGNORECASE,
 )
 
+_ORACLE_CLOUD_JOB_URL_RE = re.compile(
+    r"https?://([^/]+)/hcmUI/CandidateExperience/[^/]+/sites/([^/]+)/job/([^/?#]+)",
+    re.IGNORECASE,
+)
+
 HYDRATION_TIMEOUT_SECONDS = 4.0
 _HYDRATION_FAILURE_COOLDOWN = timedelta(hours=24)
 _HYDRATION_COOLDOWN_CACHE: dict[UUID, datetime] = {}
@@ -79,12 +84,14 @@ def is_placeholder_description(text: str | None) -> bool:
 
 
 def is_truncated_teaser_description(job: Job) -> bool:
-    """Return True for placeholder descriptions OR Zwayam / Zoho Recruit truncated teasers."""
+    """Return True for placeholder descriptions OR Zwayam / Zoho Recruit / Oracle Cloud truncated teasers."""
     if is_placeholder_description(job.description):
         return True
     url = (job.apply_url or "").lower()
     desc = (job.description or "").strip()
     if "/jobview/" in url and len(desc) <= 350:
+        return True
+    if "hcmui/candidateexperience" in url and len(desc) < 600:
         return True
     if "zohorecruit" in url or "careers.zohocorp.com" in url:
         if desc.endswith("...") and len(desc) <= 260:
@@ -553,6 +560,72 @@ async def _hydrate_zohorecruit(
     return ""
 
 
+def parse_oracle_cloud_apply_url(url: str | None) -> tuple[str, str, str] | None:
+    """Return (host, site_number, job_id) from an Oracle Cloud HCM job URL."""
+    if not url:
+        return None
+    m = _ORACLE_CLOUD_JOB_URL_RE.search(url.strip())
+    if not m:
+        return None
+    return m.group(1), m.group(2), m.group(3)
+
+
+def compose_oracle_cloud_description(detail: dict[str, Any]) -> str:
+    """Combine Oracle Cloud requisition detail fields cleanly without duplicate headings or text."""
+    seen: set[str] = set()
+    parts: list[str] = []
+    for key, heading, heading_prefix_re in (
+        ("ExternalDescriptionStr", None, None),
+        ("ExternalResponsibilitiesStr", "Responsibilities", r"^(?:key\s+)?responsibilit"),
+        ("ExternalQualificationsStr", "Qualifications", r"^(?:(?:minimum|basic|preferred|required)\s+)?qualificat"),
+    ):
+        cleaned = clean_html_preserving_formatting(str(detail.get(key) or ""))
+        if not cleaned:
+            continue
+        norm = re.sub(r"\s+", " ", cleaned.lower())
+        if norm in seen:
+            continue
+        seen.add(norm)
+        if heading and heading_prefix_re and not re.match(heading_prefix_re, cleaned, re.IGNORECASE):
+            parts.append(f"{heading}\n{cleaned}")
+        else:
+            parts.append(cleaned)
+    return "\n\n".join(parts).strip()[:12000]
+
+
+async def _hydrate_oracle_cloud(
+    client: httpx.AsyncClient,
+    job: Job,
+    headers: dict[str, str],
+) -> str:
+    parsed = parse_oracle_cloud_apply_url(job.apply_url)
+    if not parsed:
+        return ""
+    host, site_number, job_id = parsed
+    api_url = f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails"
+    try:
+        r = await client.get(
+            api_url,
+            params={
+                "onlyData": "true",
+                "expand": "all",
+                "finder": f'ById;Id="{job_id}",siteNumber={site_number}',
+            },
+            headers={**headers, "Accept": "application/json"},
+        )
+        if r.status_code != 200:
+            return ""
+        items = (r.json() or {}).get("items") or []
+        if not items or not isinstance(items[0], dict):
+            return ""
+        combined = compose_oracle_cloud_description(items[0])
+        if not is_placeholder_description(combined):
+            return combined
+    except Exception as exc:
+        logger.debug("Oracle Cloud hydration failed (%s/%s/%s): %s", host, site_number, job_id, exc)
+    return ""
+
+
 async def _hydrate_generic_html(
     client: httpx.AsyncClient,
     url: str,
@@ -639,10 +712,17 @@ async def fetch_hydrated_description_text(
             text = await _hydrate_workday(client, job, headers)
         elif "/jobview/" in low_url or ats_type == "zwayam":
             text = await _hydrate_zwayam(client, job, board_token, headers)
+        elif "hcmui/candidateexperience" in low_url or ats_type == "oracle_cloud":
+            text = await _hydrate_oracle_cloud(client, job, headers)
         elif "zohorecruit" in low_url or "careers.zohocorp.com" in low_url or ats_type == "zohorecruit":
             text = await _hydrate_zohorecruit(client, job, board_token, headers)
 
-        if is_placeholder_description(text) and apply_url and "greenhouse.io" not in low_url:
+        if (
+            is_placeholder_description(text)
+            and apply_url
+            and "greenhouse.io" not in low_url
+            and "hcmui/candidateexperience" not in low_url
+        ):
             html_text = await _hydrate_generic_html(client, apply_url, headers)
             if not is_placeholder_description(html_text):
                 text = html_text

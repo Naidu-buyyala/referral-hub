@@ -13,7 +13,7 @@ import { useAuth } from "../context/AuthContext";
 import { Badge, Card, useToast } from "../components/ui";
 import ProUpgradeModal from "../components/ProUpgradeModal";
 
-type TemplateId = "classic" | "modern" | "executive" | "market";
+type TemplateId = "classic" | "modern" | "market";
 
 interface ResumeContact {
   full_name?: string;
@@ -145,11 +145,66 @@ interface ResumeTailorPageProps {
   ) => void;
 }
 
+const PROGRAMMING_LANGUAGES = new Set([
+  "java", "python", "javascript", "typescript", "go", "golang", "c", "c++", "c#",
+  "sql", "kotlin", "swift", "ruby", "rust", "php", "scala", "r", "bash", "shell", "html", "css",
+]);
+const FRAMEWORK_RE = /\b(spring|react|angular|vue|next\.?js|node\.?js|express|fastapi|django|flask|\.net|hibernate|pytorch|tensorflow|spark|pyspark|langchain|langgraph|tailwind|redux)\b/i;
+const DB_RE = /\b(postgres|postgresql|mysql|mongodb|redis|oracle|dynamodb|snowflake|cassandra|elasticsearch|bigquery|sqlite|mariadb|neo4j)\b/i;
+const CLOUD_DEVOPS_RE = /\b(aws|azure|gcp|docker|kubernetes|k8s|terraform|jenkins|git|github|gitlab|ci\/cd|linux|prometheus|grafana|datadog|splunk|opentelemetry|aks|eks|gke|coralogix)\b/i;
+const MESSAGING_API_RE = /\b(kafka|rabbitmq|sqs|sns|pub\/sub|rest|restful|graphql|grpc|webhook|twilio|sendgrid|api)\b/i;
+
+function insertSkillsIntoMatchingCategories(groups: SkillGroup[], toAdd: string[]): SkillGroup[] {
+  const next = groups.map((g) => ({ category: g.category, items: [...g.items] }));
+  const allExisting = new Set(
+    next.flatMap((g) => g.items.map((x) => x.trim().toLowerCase()))
+  );
+
+  const findGroupIdx = (re: RegExp) =>
+    next.findIndex((g) => re.test(g.category || ""));
+
+  const ensureGroup = (matchRe: RegExp, fallbackTitle: string): number => {
+    const found = findGroupIdx(matchRe);
+    if (found >= 0) return found;
+    next.push({ category: fallbackTitle, items: [] });
+    return next.length - 1;
+  };
+
+  for (const rawSkill of toAdd) {
+    const skill = rawSkill.trim();
+    if (!skill) continue;
+    const low = skill.toLowerCase();
+    if (allExisting.has(low)) continue;
+    allExisting.add(low);
+
+    let targetIdx: number;
+    if (PROGRAMMING_LANGUAGES.has(low)) {
+      targetIdx = ensureGroup(/language/i, "Languages");
+    } else if (FRAMEWORK_RE.test(skill)) {
+      targetIdx = ensureGroup(/framework|librar/i, "Frameworks");
+    } else if (DB_RE.test(skill)) {
+      targetIdx = ensureGroup(/database|\bdb\b|storage/i, "Databases");
+    } else if (CLOUD_DEVOPS_RE.test(skill)) {
+      targetIdx = ensureGroup(/cloud|devops|infra|tool/i, "DevOps & Cloud");
+    } else if (MESSAGING_API_RE.test(skill)) {
+      targetIdx = ensureGroup(/messag|integrat|api/i, "Messaging & Integration");
+    } else if (/\b(cybersecurity|security|secops|siem|soc|owasp|iam)\b/i.test(skill)) {
+      targetIdx = ensureGroup(/security/i, "Security");
+    } else if (/\b(analytics|data\s+science|machine\s+learning|\bml\b|\bai\b|\bllm\b|\bnlp\b|\brag\b|genai)\b/i.test(skill)) {
+      targetIdx = ensureGroup(/analytics|data\s+science|\bai\b|\bml\b/i, "AI & Analytics");
+    } else {
+      // Never put unrelated domains under "Languages" or "Methodologies" — create a dedicated category if none exists.
+      targetIdx = ensureGroup(/domain|competenc|specialt|additional\s+skills/i, "Domains & Tools");
+    }
+    next[targetIdx].items = [...next[targetIdx].items, skill];
+  }
+  return next;
+}
+
 const TEMPLATES: { id: TemplateId; label: string }[] = [
   { id: "market", label: "Top Market (FAANG)" },
   { id: "classic", label: "Classic ATS" },
   { id: "modern", label: "Modern Tech" },
-  { id: "executive", label: "Compact Executive" },
 ];
 
 export default function ResumeTailorPage({
@@ -214,6 +269,13 @@ export default function ResumeTailorPage({
 
   const refreshPdfBlob = useCallback(
     async (resumeId: string, tpl: TemplateId, hl = showHighlights) => {
+      if (!resumeId) {
+        setPdfBlobUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+        return;
+      }
       setLoadingPdf(true);
       try {
         const res = await authFetch(
@@ -245,7 +307,7 @@ export default function ResumeTailorPage({
   const hydrateFromData = useCallback((d: TailorData) => {
     setData(d);
     const activeTpl: TemplateId =
-      d.template_id && ["classic", "modern", "executive", "market"].includes(d.template_id)
+      d.template_id && ["classic", "modern", "market"].includes(d.template_id)
         ? d.template_id
         : "classic";
     setTemplateId(activeTpl);
@@ -386,26 +448,32 @@ export default function ResumeTailorPage({
           template_id: templateId,
         }),
       });
-      if (!res.ok) throw new Error("Save failed");
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || "Save failed");
+      }
       const updated: TailorData = await res.json();
       hydrateFromData(updated);
-      // Clear pending client-side lift deltas after persisting so Live === exact backend score (never double-counted!)
-      setAppliedFixes({});
+      // Keep the persisted applied flags computed by hydrateFromData(updated); clear only in-memory snapshots & preview highlights.
       setAppliedSnapshots({});
-      setAppliedRoadmap({});
       setRoadmapSnapshots({});
       setSummaryHighlighted(false);
       setSkillsHighlighted(false);
       setHighlightedBullets({});
       setHighlightedProjects({});
+      setSavedAsDefault(false);
       await refreshPdfBlob(updated.id, templateId);
       pushToast({
         type: "success",
         title: "Saved & Re-Scored",
         description: `Tailored Score: ${updated.tailored_score}% (${TEMPLATES.find((t) => t.id === templateId)?.label})`,
       });
-    } catch {
-      pushToast({ type: "error", title: "Could not save edits" });
+    } catch (err) {
+      pushToast({
+        type: "error",
+        title: "Could not save edits",
+        description: err instanceof Error ? err.message : undefined,
+      });
     } finally {
       setSaving(false);
     }
@@ -518,28 +586,85 @@ export default function ResumeTailorPage({
 
   function handleRevertSuggestion(s: TailorSuggestion) {
     const snap = appliedSnapshots[s.id];
-    if (snap) {
-      if (s.kind === "summary") {
-        setSummary(snap.summary);
-        setSummaryHighlighted(false);
-      } else if (s.kind === "skills_reorder" || s.kind === "skill") {
+    const fallback = initialSnapshot;
+    if (s.kind === "summary") {
+      setSummary(snap?.summary ?? (s.current_text || fallback?.summary || summary));
+      setSummaryHighlighted(false);
+    } else if (s.kind === "skills_reorder" || s.kind === "skill") {
+      if (snap) {
         setSkillGroups(snap.skillGroups.map((g) => ({ category: g.category, items: [...g.items] })));
-        setSkillsHighlighted(false);
-      } else if (s.kind === "project_reorder") {
-        setProjectEntries(snap.projectEntries.map((p) => ({ ...p, bullets: [...p.bullets] })));
-        setHighlightedProjects({});
-      } else if (s.kind === "reorder" || s.kind === "bullet") {
-        setExperienceEntries(
-          snap.experienceEntries.map((e) => ({ ...e, bullets: [...e.bullets] }))
+      } else if (s.kind === "skill" && s.skill) {
+        const dropLow = s.skill.trim().toLowerCase();
+        setSkillGroups((prev) =>
+          prev
+            .map((g) => ({ ...g, items: g.items.filter((it) => it.trim().toLowerCase() !== dropLow) }))
+            .filter((g) => g.items.length > 0)
         );
-        if (s.exp_index !== undefined) {
-          setHighlightedBullets((prev) => {
-            const next = { ...prev };
-            delete next[`${s.exp_index}:${s.kind === "reorder" ? 0 : s.bullet_index ?? 0}`];
-            return next;
-          });
-        }
+      } else if (fallback) {
+        setSkillGroups(fallback.skillGroups.map((g) => ({ category: g.category, items: [...g.items] })));
       }
+      setSkillsHighlighted(false);
+    } else if (s.kind === "project_reorder") {
+      const src = snap?.projectEntries ?? fallback?.projectEntries;
+      if (src) {
+        setProjectEntries(src.map((p) => ({ ...p, bullets: [...p.bullets] })));
+      }
+      setHighlightedProjects({});
+    } else if (s.kind === "reorder") {
+      if (snap) {
+        setExperienceEntries(snap.experienceEntries.map((e) => ({ ...e, bullets: [...e.bullets] })));
+      } else if (s.exp_index !== undefined && s.bullet_index !== undefined) {
+        // Move #1 bullet back to its original position after refresh
+        const expIdx = s.exp_index;
+        const origIdx = s.bullet_index;
+        setExperienceEntries((prev) =>
+          prev.map((entry, ei) => {
+            if (ei !== expIdx || entry.bullets.length <= origIdx) return entry;
+            const copy = [...entry.bullets];
+            const [moved] = copy.splice(0, 1);
+            copy.splice(origIdx, 0, moved);
+            return { ...entry, bullets: copy };
+          })
+        );
+      } else if (fallback) {
+        setExperienceEntries(fallback.experienceEntries.map((e) => ({ ...e, bullets: [...e.bullets] })));
+      }
+      if (s.exp_index !== undefined) {
+        setHighlightedBullets((prev) => {
+          const next = { ...prev };
+          delete next[`${s.exp_index}:0`];
+          return next;
+        });
+      }
+    } else if (s.kind === "bullet") {
+      if (snap) {
+        setExperienceEntries(snap.experienceEntries.map((e) => ({ ...e, bullets: [...e.bullets] })));
+      } else if (s.exp_index !== undefined && s.bullet_index !== undefined && s.current_text) {
+        const expIdx = s.exp_index;
+        const bIdx = s.bullet_index;
+        setExperienceEntries((prev) =>
+          prev.map((entry, ei) =>
+            ei === expIdx
+              ? {
+                  ...entry,
+                  bullets: entry.bullets.map((cur, bi) => (bi === bIdx ? s.current_text : cur)),
+                }
+              : entry
+          )
+        );
+      } else if (fallback) {
+        setExperienceEntries(fallback.experienceEntries.map((e) => ({ ...e, bullets: [...e.bullets] })));
+      }
+      if (s.exp_index !== undefined) {
+        setHighlightedBullets((prev) => {
+          const next = { ...prev };
+          delete next[`${s.exp_index}:${s.bullet_index ?? 0}`];
+          return next;
+        });
+      }
+    }
+
+    if (snap) {
       setAppliedSnapshots((prev) => {
         const next = { ...prev };
         delete next[s.id];
@@ -570,7 +695,14 @@ export default function ResumeTailorPage({
     const nextBulletsHl: Record<string, "updated" | "moved"> = { ...highlightedBullets };
     const nextProjsHl: Record<string, boolean> = { ...highlightedProjects };
 
-    for (const s of pending) {
+    // Apply content edits BEFORE reorders so bullet splices never shift indices under edits!
+    const orderedPending = [...pending].sort((a, b) => {
+      const aRe = a.kind === "reorder" || a.kind === "project_reorder" ? 1 : 0;
+      const bRe = b.kind === "reorder" || b.kind === "project_reorder" ? 1 : 0;
+      return aRe - bRe;
+    });
+
+    for (const s of orderedPending) {
       if (s.kind === "summary") {
         nextSummary = s.suggested_text;
         setSummaryHighlighted(true);
@@ -620,39 +752,40 @@ export default function ResumeTailorPage({
   const [appliedRoadmap, setAppliedRoadmap] = useState<Record<string, boolean>>({});
   const [exactLiveScore, setExactLiveScore] = useState<number | null>(null);
   const [settingDefault, setSettingDefault] = useState(false);
+  const [savedAsDefault, setSavedAsDefault] = useState(false);
   const [roadmapSnapshots, setRoadmapSnapshots] = useState<
     Record<
       string,
       {
+        summary: string;
         skillGroups: SkillGroup[];
         experienceEntries: ExperienceEntry[];
         projectEntries: ProjectEntry[];
+        addedBulletKey?: string;
       }
     >
   >({});
 
   function handleApplyRoadmapStep(step: NonNullable<TailorData["roadmap_to_95"]>[number]) {
     const stepId = step.id || step.title;
+    const nextBulletKey =
+      step.kind === "roadmap_bullet" && experienceEntries.length > 0
+        ? `0:${experienceEntries[0].bullets.length}`
+        : undefined;
     setRoadmapSnapshots((prev) => ({
       ...prev,
       [stepId]: {
+        summary,
         skillGroups: skillGroups.map((g) => ({ category: g.category, items: [...g.items] })),
         experienceEntries: experienceEntries.map((e) => ({ ...e, bullets: [...e.bullets] })),
         projectEntries: projectEntries.map((p) => ({ ...p, bullets: [...p.bullets] })),
+        addedBulletKey: nextBulletKey,
       },
     }));
 
     if (step.kind === "roadmap_skills" && step.skills_to_add?.length) {
       const toAdd = step.skills_to_add;
-      setSkillGroups((prev) => {
-        if (prev.length === 0) return [{ category: "Target Skills (Draft)", items: [...toAdd] }];
-        return prev.map((g, i) => {
-          if (i !== 0) return g;
-          const existing = new Set(g.items.map((x) => x.toLowerCase()));
-          const fresh = toAdd.filter((s) => !existing.has(s.toLowerCase()));
-          return { ...g, items: [...fresh, ...g.items] };
-        });
-      });
+      setSkillGroups((prev) => insertSkillsIntoMatchingCategories(prev, toAdd));
       setSkillsHighlighted(true);
     } else if (step.kind === "roadmap_project" && step.draft_project) {
       const proj = { ...step.draft_project, bullets: [...step.draft_project.bullets] };
@@ -690,12 +823,41 @@ export default function ResumeTailorPage({
     const stepId = step.id || step.title;
     const snap = roadmapSnapshots[stepId];
     if (snap) {
+      setSummary(snap.summary);
       setSkillGroups(snap.skillGroups.map((g) => ({ category: g.category, items: [...g.items] })));
       setExperienceEntries(snap.experienceEntries.map((e) => ({ ...e, bullets: [...e.bullets] })));
       setProjectEntries(snap.projectEntries.map((p) => ({ ...p, bullets: [...p.bullets] })));
+      if (snap.addedBulletKey) {
+        setHighlightedBullets((prev) => {
+          const next = { ...prev };
+          delete next[snap.addedBulletKey!];
+          return next;
+        });
+      }
+      setRoadmapSnapshots((prev) => {
+        const next = { ...prev };
+        delete next[stepId];
+        return next;
+      });
     } else {
       // Post-refresh revert without in-memory snapshot: surgically remove the exact item added by this card
-      if (step.kind === "roadmap_skills" && step.skills_to_add?.length) {
+      if (step.kind === "roadmap_summary") {
+        const draft = (step.draft_summary || "").trim();
+        const tail = draft ? draft.split(". ").slice(-1)[0].trim().replace(/\.$/, "") : "";
+        setSummary((prev) => {
+          const cur = prev.trim();
+          if (tail && cur.toLowerCase().includes(tail.toLowerCase())) {
+            const idx = cur.toLowerCase().indexOf(tail.toLowerCase());
+            const stripped = `${cur.slice(0, idx)} ${cur.slice(idx + tail.length)}`.replace(/\s+/g, " ").replace(/\s+\./g, ".").replace(/\.{2,}$/, ".").trim();
+            return stripped;
+          }
+          if (draft && cur.toLowerCase() === draft.toLowerCase()) {
+            return initialSnapshot?.summary || "";
+          }
+          return cur;
+        });
+        setSummaryHighlighted(false);
+      } else if (step.kind === "roadmap_skills" && step.skills_to_add?.length) {
         const dropSet = new Set(step.skills_to_add.map((x) => x.toLowerCase()));
         setSkillGroups((prev) =>
           prev
@@ -708,10 +870,21 @@ export default function ResumeTailorPage({
       } else if (step.kind === "roadmap_bullet" && step.draft_bullet) {
         const dropB = step.draft_bullet.trim().toLowerCase();
         setExperienceEntries((prev) =>
-          prev.map((e) => ({
-            ...e,
-            bullets: e.bullets.filter((b) => b.trim().toLowerCase() !== dropB),
-          }))
+          prev.map((e, ei) => {
+            const kept: string[] = [];
+            e.bullets.forEach((b, bi) => {
+              if (b.trim().toLowerCase() === dropB) {
+                setHighlightedBullets((hb) => {
+                  const n = { ...hb };
+                  delete n[`${ei}:${bi}`];
+                  return n;
+                });
+              } else {
+                kept.push(b);
+              }
+            });
+            return { ...e, bullets: kept };
+          })
         );
       }
     }
@@ -720,8 +893,18 @@ export default function ResumeTailorPage({
       delete next[stepId];
       return next;
     });
+    if (step.kind === "roadmap_summary") setSummaryHighlighted(false);
     if (step.kind === "roadmap_skills") setSkillsHighlighted(false);
     if (step.kind === "roadmap_project") setHighlightedProjects({});
+    if (step.kind === "roadmap_bullet") {
+      setHighlightedBullets((prev) => {
+        const next = { ...prev };
+        Object.keys(next).forEach((k) => {
+          if (k.startsWith("0:") && next[k] === "updated") delete next[k];
+        });
+        return next;
+      });
+    }
     pushToast({
       type: "info",
       title: "Reverted Box",
@@ -749,14 +932,22 @@ export default function ResumeTailorPage({
           template_id: templateId,
         }),
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.detail || "Failed");
+      }
+      setSavedAsDefault(true);
       pushToast({
         type: "success",
         title: "Default Profile Resume Updated",
         description: "This clean tailored PDF is now your default profile resume.",
       });
-    } catch {
-      pushToast({ type: "error", title: "Could not update default profile resume" });
+    } catch (err) {
+      pushToast({
+        type: "error",
+        title: "Could not update default profile resume",
+        description: err instanceof Error ? err.message : undefined,
+      });
     } finally {
       setSettingDefault(false);
     }
@@ -780,13 +971,7 @@ export default function ResumeTailorPage({
     for (const step of pending) {
       const stepId = step.id || step.title;
       if (step.kind === "roadmap_skills" && step.skills_to_add?.length) {
-        if (nextSkills.length === 0) {
-          nextSkills = [{ category: "Target Skills (Draft)", items: [...step.skills_to_add] }];
-        } else {
-          const existing = new Set(nextSkills[0].items.map((x) => x.toLowerCase()));
-          const fresh = step.skills_to_add.filter((s) => !existing.has(s.toLowerCase()));
-          nextSkills[0] = { ...nextSkills[0], items: [...fresh, ...nextSkills[0].items] };
-        }
+        nextSkills = insertSkillsIntoMatchingCategories(nextSkills, step.skills_to_add);
         setSkillsHighlighted(true);
       } else if (step.kind === "roadmap_project" && step.draft_project) {
         const proj = { ...step.draft_project, bullets: [...step.draft_project.bullets] };
@@ -977,6 +1162,11 @@ export default function ResumeTailorPage({
     0
   );
   const liveScore = exactLiveScore ?? data?.tailored_score ?? 0;
+  const remainingHeadroom = Math.max(0, 100 - liveScore);
+  const cappedAvailableLift = Math.min(totalAvailableLift, remainingHeadroom);
+  const hasUnappliedSuggestions = (data?.suggestions || []).some(
+    (s) => !appliedFixes[s.id]
+  );
 
   const paperFontClass =
     templateId === "classic" || templateId === "market" ? "font-serif" : "font-sans";
@@ -991,11 +1181,9 @@ export default function ResumeTailorPage({
       ? "border-blue-900 border-b-2"
       : templateId === "market"
         ? "border-slate-950 border-b"
-        : templateId === "executive"
-          ? "border-slate-400 border-b"
-          : "border-slate-900 border-b";
+        : "border-slate-900 border-b";
   const paperDensity =
-    templateId === "executive" || templateId === "market"
+    templateId === "market"
       ? "text-[11.5px] leading-snug p-7"
       : "text-[12.5px] leading-relaxed p-10";
 
@@ -1062,14 +1250,20 @@ export default function ResumeTailorPage({
               type="button"
               onClick={handleSetAsDefaultResume}
               disabled={settingDefault}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${
+                savedAsDefault
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+              }`}
             >
               {settingDefault ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : savedAsDefault ? (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
               ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5 text-slate-500" />
               )}
-              Set as Default Resume
+              {savedAsDefault ? "Saved as Default" : "Set as Default Resume"}
             </button>
 
             <button
@@ -1233,19 +1427,26 @@ export default function ResumeTailorPage({
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Suggested Fixes ({data.suggestions.length})
                   </div>
-                  {totalAvailableLift > 0 && (
+                  {hasUnappliedSuggestions && (
                     <button
                       type="button"
                       onClick={handleFixAll}
                       className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
                     >
-                      Fix All (+{totalAvailableLift}% ATS)
+                      {cappedAvailableLift > 0
+                        ? `Fix All (+${cappedAvailableLift}% ATS)`
+                        : "Apply All"}
                     </button>
                   )}
                 </div>
+                {liveScore >= 100 && hasUnappliedSuggestions && (
+                  <p className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-medium text-emerald-900">
+                    Already at 100% ATS — modify these to improve readability and get your resume shortlisted.
+                  </p>
+                )}
                 {data.suggestions.map((s) => {
                   const applied = Boolean(appliedFixes[s.id]);
-                  const pts = s.estimated_points ?? 2;
+                  const pts = Math.min(s.estimated_points ?? 0, remainingHeadroom);
                   return (
                     <div
                       key={s.id}
@@ -1261,7 +1462,7 @@ export default function ResumeTailorPage({
                             {s.target_label}
                           </span>
                           <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800">
-                            +{pts}% ATS
+                            {pts > 0 ? `+${pts}% ATS` : "Shortlist Polish"}
                           </span>
                         </div>
                         {applied ? (
@@ -1302,7 +1503,7 @@ export default function ResumeTailorPage({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
-                    Path to 95+ ATS Score (Editable Drafts)
+                    Path to 98+ ATS Score (Editable Drafts)
                   </div>
                   {data.roadmap_to_95.some(
                     (st) => st.kind && st.kind !== "roadmap_info" && !appliedRoadmap[st.id || st.title]
@@ -1333,7 +1534,7 @@ export default function ResumeTailorPage({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-bold text-slate-900">{step.section}</span>
                         <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
-                          {step.impact}
+                          {liveScore >= 100 ? "Shortlist Polish" : step.impact}
                         </span>
                       </div>
                       {actionable && (
@@ -1629,9 +1830,7 @@ export default function ResumeTailorPage({
                   {/* 1. Header */}
                   <div className={`pb-2.5 ${paperRuleClass}`}>
                     <h1
-                      className={`font-bold tracking-tight ${paperAccentText} ${
-                        templateId === "executive" ? "text-xl" : "text-2xl"
-                      }`}
+                      className={`text-2xl font-bold tracking-tight ${paperAccentText}`}
                     >
                       {contact.full_name}
                     </h1>
@@ -1742,7 +1941,9 @@ export default function ResumeTailorPage({
                                   contentEditable
                                   suppressContentEditableWarning
                                   onBlur={(e) => {
-                                    const nextText = (e.currentTarget.textContent || "").trim();
+                                    const nextText = (e.currentTarget.textContent || "")
+                                      .replace(/^(?:Moved to #1|Updated)\s*/gi, "")
+                                      .trim();
                                     setExperienceEntries((prev) =>
                                       prev.map((entry, i) =>
                                         i === eIdx
@@ -1762,14 +1963,6 @@ export default function ResumeTailorPage({
                                       : "hover:bg-slate-50"
                                   }`}
                                 >
-                                  {showHighlights && bTag && (
-                                    <span
-                                      contentEditable={false}
-                                      className="mr-1.5 inline-block rounded bg-emerald-200 px-1 py-0 text-[9px] font-bold uppercase tracking-wide text-emerald-900"
-                                    >
-                                      {bTag === "moved" ? "Moved to #1" : "Updated"}
-                                    </span>
-                                  )}
                                   {b}
                                 </li>
                                 );
@@ -1798,11 +1991,6 @@ export default function ResumeTailorPage({
                             }`}
                           >
                             <div className="font-bold">
-                              {pHl && (
-                                <span className="mr-1.5 inline-block rounded bg-emerald-200 px-1 py-0 text-[9px] font-bold uppercase tracking-wide text-emerald-900">
-                                  Moved to #1
-                                </span>
-                              )}
                               {p.name}
                               {p.tech_stack ? ` (${p.tech_stack})` : ""}
                             </div>

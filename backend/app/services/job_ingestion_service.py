@@ -35,6 +35,7 @@ from app.schemas.job import (
     RawJobPosting,
     SyncSummary,
 )
+from app.services.ats_scorer import parse_jd_requirements_deterministic
 from app.services.sla_service import refund_open_requests_for_closed_jobs
 
 # Stale threshold at ingestion time (nightly maintenance also archives >45d posted / >7d unseen)
@@ -434,6 +435,7 @@ async def normalize_and_upsert_job(
         existing.experience_max_years = normalized.experience_max_years
         existing.experience_label = normalized.experience_label
         existing.skills = normalized.skills
+        existing.jd_requirements = parse_jd_requirements_deterministic(normalized)
         existing.apply_url = normalized.apply_url
         existing.content_hash = normalized.content_hash
         if posted_dt is not None:
@@ -466,6 +468,7 @@ async def normalize_and_upsert_job(
             experience_max_years=normalized.experience_max_years,
             experience_label=normalized.experience_label,
             skills=normalized.skills,
+            jd_requirements=parse_jd_requirements_deterministic(normalized),
             apply_url=normalized.apply_url,
             content_hash=normalized.content_hash,
             posted_at=posted_dt,
@@ -604,6 +607,7 @@ async def normalize_and_upsert_batch(
                         continue
                     comp_updated += 1
 
+                jd_req_parsed = parse_jd_requirements_deterministic(job)
                 rows.append(
                     {
                         "company_id": company.id,
@@ -618,6 +622,7 @@ async def normalize_and_upsert_batch(
                         "experience_max_years": job.experience_max_years,
                         "experience_label": job.experience_label or job.experience_range,
                         "skills": job.skills,
+                        "jd_requirements": jd_req_parsed,
                         "apply_url": job.apply_url,
                         "content_hash": job.content_hash,
                         "posted_at": posted_dt,
@@ -667,6 +672,7 @@ async def normalize_and_upsert_batch(
                         "experience_max_years": insert_stmt.excluded.experience_max_years,
                         "experience_label": insert_stmt.excluded.experience_label,
                         "skills": insert_stmt.excluded.skills,
+                        "jd_requirements": insert_stmt.excluded.jd_requirements,
                         "apply_url": insert_stmt.excluded.apply_url,
                         "content_hash": insert_stmt.excluded.content_hash,
                         "posted_at": insert_stmt.excluded.posted_at,

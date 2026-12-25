@@ -47,7 +47,7 @@ async def _issue_razorpay_refund(payment_id: str, amount_inr: int) -> str | None
     return None
 
 
-CLAIM_TIMEOUT_HOURS = 6
+CLAIM_TIMEOUT_HOURS = 4
 
 
 async def release_stale_claimed_requests(
@@ -55,13 +55,46 @@ async def release_stale_claimed_requests(
     *,
     commit: bool = False,
 ) -> int:
-    """Release claimed referral requests back to open pool after 6 hours without proof."""
+    """Release claimed referral requests back to open pool after 4 hours without proof."""
     now = datetime.now(timezone.utc)
     claim_cutoff = now - timedelta(hours=CLAIM_TIMEOUT_HOURS)
+
+    stale_rows = (
+        await db.execute(
+            select(ReferralRequest)
+            .options(
+                selectinload(ReferralRequest.job),
+                selectinload(ReferralRequest.company),
+            )
+            .where(
+                ReferralRequest.status == "claimed_in_progress",
+                ReferralRequest.claimed_at.is_not(None),
+                ReferralRequest.claimed_at <= claim_cutoff,
+                ~exists(
+                    select(ReferralProof.id).where(
+                        ReferralProof.referral_request_id == ReferralRequest.id
+                    )
+                ),
+            )
+        )
+    ).scalars().all()
+    if not stale_rows:
+        return 0
+
+    stale_meta = {
+        req.id: (
+            req.candidate_id,
+            req.claimed_by_referrer_id,
+            req.company.name if req.company else "Target Company",
+            req.job.title if req.job else "this role",
+        )
+        for req in stale_rows
+    }
 
     stmt = (
         update(ReferralRequest)
         .where(
+            ReferralRequest.id.in_(list(stale_meta.keys())),
             ReferralRequest.status == "claimed_in_progress",
             ReferralRequest.claimed_at.is_not(None),
             ReferralRequest.claimed_at <= claim_cutoff,
@@ -80,6 +113,32 @@ async def release_stale_claimed_requests(
     )
     released_ids = (await db.execute(stmt)).scalars().all()
     if released_ids:
+        for rid in released_ids:
+            cand_id, ref_id, company_name, job_title = stale_meta[rid]
+            db.add(
+                UserNotification(
+                    user_id=cand_id,
+                    title=f"Reopened for Referrers: {company_name}",
+                    message=(
+                        f"The previous referrer didn't submit proof within {CLAIM_TIMEOUT_HOURS} hours, "
+                        f"so your request for '{job_title}' at {company_name} is open again for other "
+                        "verified referrers. Your 24-hour SLA guarantee is still active."
+                    ),
+                    link_url="/my-referrals",
+                )
+            )
+            if ref_id is not None:
+                db.add(
+                    UserNotification(
+                        user_id=ref_id,
+                        title=f"Claim Released ({CLAIM_TIMEOUT_HOURS}h Timeout)",
+                        message=(
+                            f"Your claim for '{job_title}' at {company_name} was returned to the open pool "
+                            f"because referral proof wasn't submitted within {CLAIM_TIMEOUT_HOURS} hours."
+                        ),
+                        link_url="/referrer/inbox",
+                    )
+                )
         logger.warning(
             "[CLAIM TIMEOUT RELEASE] Released %d claimed requests (>%dh without proof) back to open pool: %s",
             len(released_ids),
@@ -160,7 +219,7 @@ async def refund_open_requests_for_closed_jobs(
 
 
 async def process_expired_sla_requests(db: AsyncSession) -> int:
-    """Release 6h stale claims, auto-refund closed-job requests, and expire 24h SLA requests."""
+    """Release 4h stale claims, auto-refund closed-job requests, and expire 24h SLA requests."""
     released_claims = await release_stale_claimed_requests(db, commit=False)
     closed_job_refunds = await refund_open_requests_for_closed_jobs(db, commit=False)
 
@@ -170,6 +229,8 @@ async def process_expired_sla_requests(db: AsyncSession) -> int:
         .options(
             selectinload(ReferralRequest.payment_transaction),
             selectinload(ReferralRequest.candidate),
+            selectinload(ReferralRequest.company),
+            selectinload(ReferralRequest.job),
         )
         .where(
             ReferralRequest.status.in_(["open_for_referrers", "claimed_in_progress"]),
@@ -196,6 +257,18 @@ async def process_expired_sla_requests(db: AsyncSession) -> int:
                 payment.escrow_status = "credited_to_wallet"
                 payment.refund_id = f"wlt_{uuid.uuid4().hex[:14]}"
                 payment.refunded_at = now
+            db.add(
+                UserNotification(
+                    user_id=req.candidate_id,
+                    title=f"24h SLA Credit: ₹{req.fee_amount_inr} Added to Wallet",
+                    message=(
+                        f"No referrer claimed your {req.company.name if req.company else ''} request "
+                        f"for '{req.job.title if req.job else 'this role'}' within 24 hours. "
+                        f"₹{req.fee_amount_inr} has been credited to your ReferHub Wallet."
+                    ),
+                    link_url="/my-referrals",
+                )
+            )
             logger.warning(
                 "[SLA AUTO-CREDIT] Request %s (%s) expired -> credited %s INR to wallet of candidate %s",
                 req.id,
@@ -214,6 +287,18 @@ async def process_expired_sla_requests(db: AsyncSession) -> int:
                 payment.escrow_status = "refunded_to_candidate"
                 payment.refund_id = gateway_refund_id or f"rfnd_{uuid.uuid4().hex[:14]}"
                 payment.refunded_at = now
+            db.add(
+                UserNotification(
+                    user_id=req.candidate_id,
+                    title=f"24h SLA Refund: ₹{req.fee_amount_inr} Initiated",
+                    message=(
+                        f"No referrer claimed your {req.company.name if req.company else ''} request "
+                        f"for '{req.job.title if req.job else 'this role'}' within 24 hours. "
+                        f"Your refund of ₹{req.fee_amount_inr} has been initiated."
+                    ),
+                    link_url="/my-referrals",
+                )
+            )
             logger.warning(
                 "[SLA AUTO-REFUND] Request %s expired at %s -> refunded %s INR to candidate %s",
                 req.id,

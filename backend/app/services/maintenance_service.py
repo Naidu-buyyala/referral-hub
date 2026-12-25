@@ -60,7 +60,7 @@ async def run_job_retention_cleanup(session: AsyncSession) -> dict[str, int]:
     archive_res = await session.execute(archive_stmt)
     archived_count = int(archive_res.rowcount or 0)
 
-    # 1b. Release 6h stale claims and auto-refund open requests tied to newly closed jobs
+    # 1b. Release 4h stale claims and auto-refund open requests tied to newly closed jobs
     released_claims = await release_stale_claimed_requests(session, commit=False)
     closed_job_refunds = await refund_open_requests_for_closed_jobs(session, commit=False)
 

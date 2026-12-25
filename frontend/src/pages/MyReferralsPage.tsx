@@ -497,11 +497,29 @@ export default function MyReferralsPage({
                     )}
                   </div>
                 ) : req.claimed_referrer ? (
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-900">
-                    <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                    Claimed by <strong>{req.claimed_referrer.full_name}</strong>
-                    {req.claimed_referrer.department_or_title && (
-                      <> ({req.claimed_referrer.department_or_title})</>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-900">
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-indigo-600" />
+                      Claimed by <strong>{req.claimed_referrer.full_name}</strong>
+                      {req.claimed_referrer.department_or_title && (
+                        <> ({req.claimed_referrer.department_or_title})</>
+                      )}
+                    </span>
+                    {req.status === "claimed_in_progress" && req.claimed_at && (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-indigo-800">
+                        <Timer className="h-3 w-3 text-amber-600" />
+                        <span className="font-mono tabular-nums">
+                          {formatCountdownPretty(
+                            new Date(
+                              new Date(req.claimed_at).getTime() + 4 * 60 * 60 * 1000
+                            ).toISOString(),
+                            nowMs
+                          )}
+                        </span>
+                        <span className="text-slate-500">
+                          left before auto-reopening
+                        </span>
+                      </span>
                     )}
                   </div>
                 ) : req.status === "open_for_referrers" ? (

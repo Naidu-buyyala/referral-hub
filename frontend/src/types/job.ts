@@ -75,9 +75,9 @@ export interface JobCardOut {
   skills: string[];
   apply_url: string;
   posted_at: string | null;
-  first_seen_at: string;
-  last_seen_at: string;
-  is_active: boolean;
+  first_seen_at?: string;
+  last_seen_at?: string;
+  is_active?: boolean;
   match_score?: number | null;
   is_walkin?: boolean;
   walkin_date?: string | null;
@@ -141,6 +141,7 @@ export interface CandidateProfileOut {
   github_url: string | null;
   portfolio_url: string | null;
   resume_filename: string | null;
+  resume_url?: string | null;
   resume_extracted_text: string | null;
   bio_pitch: string | null;
   completion_percentage: number;
@@ -532,9 +533,27 @@ export interface CompanyInsightsSummaryOut {
   common_rounds: string[];
 }
 
+export interface CompanyInsightBenchmarkOut {
+  is_estimate: boolean;
+  source_label: string;
+  role_title: string;
+  role_category: string;
+  experience_band: string;
+  company_tier_label: string;
+  min_base_ctc_lpa: number;
+  max_base_ctc_lpa: number;
+  min_total_ctc_lpa: number;
+  max_total_ctc_lpa: number;
+  typical_difficulty: string;
+  typical_rounds: InterviewRoundItem[];
+  prep_tips: string[];
+  disclaimer: string;
+}
+
 export interface CompanyInsightsListResponse {
   summary: CompanyInsightsSummaryOut;
   items: CompanyInsightOut[];
+  benchmark?: CompanyInsightBenchmarkOut | null;
 }
 
 export interface CheckoutJobLookupOut {

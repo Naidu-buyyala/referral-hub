@@ -39,7 +39,11 @@ _SECTION_HEADERS: dict[str, tuple[str, ...]] = {
     "experience": ("work experience", "professional experience", "experience", "employment"),
     "education": ("education", "academic background", "academics"),
     "projects": ("projects", "key projects", "personal projects"),
-    "certifications": ("certifications", "licenses & certifications", "certificates"),
+    "certifications": (
+        "certifications", "licenses & certifications", "certificates",
+        "achievements & honors", "achievements", "honors", "awards",
+        "honors & awards", "certifications & achievements",
+    ),
 }
 
 
@@ -118,11 +122,11 @@ def _detect_section(line: str) -> str | None:
 
 
 def _is_bullet(line: str) -> bool:
-    return line.lstrip().startswith(("•", "·", "*", "- "))
+    return line.lstrip().startswith(("•", "·", "*", "- ", "\x7f", "▪", "‣", "◦"))
 
 
 def _strip_bullet(line: str) -> str:
-    return clean_resume_text(re.sub(r"^[•·*\-]\s*", "", line.strip()))
+    return clean_resume_text(re.sub(r"^[•·*\-\x7f▪‣◦]\s*", "", line.strip()))
 
 
 def _merge_wrapped_bullets(lines: list[str]) -> list[str]:
@@ -251,6 +255,60 @@ def _is_noise_skill_item(item: str, full_name: str = "") -> bool:
     return False
 
 
+def _extract_clean_jd_focus_terms(job: Job, existing_low: str = "", limit: int = 8) -> list[str]:
+    """Extract real technical tools, acronyms, and engineering phrases from a JD (zero fluff/company names)."""
+    from app.services.ats_scorer import extract_role_focused_jd_text
+
+    role_text = extract_role_focused_jd_text(job.description, max_chars=2500)
+    blob = f"{job.title or ''}\n{role_text}"
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add(label: str) -> None:
+        raw = label.strip(" ,;:()[]{}")
+        if raw.lower().startswith(".net"):
+            clean = raw
+        else:
+            clean = raw.strip(".")
+        if not clean or len(clean) < 2 or clean.lower() == "net":
+            return
+        k = clean.lower()
+        if k in seen or (existing_low and k in existing_low):
+            return
+        seen.add(k)
+        found.append(clean)
+
+    # 1. Canonical technical skills from utils.extract_skills
+    for s in extract_skills(blob, max_skills=12):
+        if s.lower() not in {"software engineering", "technical support"}:
+            _add(s)
+
+    # 2. Curated engineering phrases & modern observability/AI/cloud acronyms
+    _CURATED_PHRASES = (
+        "root cause analysis", "incident triage", "dependency maps", "service maps",
+        "observability", "audit trails", "human approval gates", "blast radius",
+        "automated testing", "unit testing", "integration testing", "performance tuning",
+        "system design", "distributed systems", "event-driven architecture",
+        "Sev1", "Sev2", "SLOs", "SLAs", "RCA", "AKS", "EKS", "GKE", "MCP",
+        "Azure Monitor", "Coralogix", "Grafana", "Prometheus", "Datadog", "Splunk",
+        "LangSmith", "LangChain", "LangGraph", "GitHub Copilot", "AI SRE agents",
+        "SRE", "CI/CD", "Terraform", "Docker", "Kubernetes", "Redis", "Kafka",
+        "GraphQL", "gRPC", "REST APIs", "PostgreSQL", "MongoDB", "MySQL",
+        "FastAPI", "Spring Boot", "Microservices", "OpenTelemetry", "AWS", "GCP", "Azure",
+    )
+    blob_low = blob.lower()
+    for phrase in _CURATED_PHRASES:
+        pl = phrase.lower()
+        if len(phrase) <= 4 and phrase.isupper():
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(phrase)}(?![A-Za-z0-9])", blob):
+                _add(phrase)
+        elif re.search(rf"(?<![a-z0-9]){re.escape(pl)}(?![a-z0-9])", blob_low):
+            _add(phrase)
+        if len(found) >= limit:
+            break
+    return found[:limit]
+
+
 def _build_roadmap_to_95(
     master: StructuredResume,
     missing_required: list[str],
@@ -258,11 +316,22 @@ def _build_roadmap_to_95(
     job: Job,
     company_name: str,
     base_score: int,
+    breakdown: dict[str, int] | None = None,
+    has_summary_suggestion: bool = False,
 ) -> list[dict[str, Any]]:
-    """Honest, actionable roadmap with opt-in draft 'Fix This' templates (clearly editable before sending)."""
+    """Honest, actionable roadmap with opt-in draft 'Fix This' templates to reach 98%+ ATS."""
     steps: list[dict[str, Any]] = []
-    if base_score >= 92:
+    if base_score >= 98:
         return steps
+
+    cand_text_low = " ".join([
+        master.summary or "",
+        " ".join(it for g in master.skills for it in g.items),
+        " ".join(b for e in master.experience for b in e.bullets),
+        " ".join(b for p in master.projects for b in p.bullets),
+    ]).lower()
+    jd_focus = _extract_clean_jd_focus_terms(job, existing_low=cand_text_low, limit=10)
+    short_title = job.title.split(",")[0].split("-")[0].strip()[:48]
 
     if missing_required:
         add_list = missing_required[:4]
@@ -272,14 +341,14 @@ def _build_roadmap_to_95(
                 "id": "rm-skills",
                 "kind": "roadmap_skills",
                 "section": "Technical Skills",
-                "impact": "+25 to +40% ATS",
+                "impact": "+15 to +30% ATS",
                 "title": f"Add core missing skills: {shown}",
                 "detail": (
-                    f"{company_name}'s JD requires {shown}. Click Fix This to add them as an opt-in draft "
+                    f"JD requires {shown}. Click Fix This to add them as an opt-in draft "
                     "(remove any you don't actually know before downloading or sending)."
                 ),
                 "skills_to_add": add_list,
-                "estimated_points": 16,
+                "estimated_points": 0,  # replaced with exact simulated delta below
             }
         )
         steps.append(
@@ -287,39 +356,123 @@ def _build_roadmap_to_95(
                 "id": "rm-project",
                 "kind": "roadmap_project",
                 "section": "Projects (New Section)" if not master.projects else "Projects",
-                "impact": "+10 to +15% ATS",
+                "impact": "+6 to +12% ATS",
                 "title": f"Insert draft project using {shown}",
                 "detail": (
-                    f"Adds a realistic editable project template referencing {shown} to your Projects section. "
+                    f"Adds an editable project template referencing {shown} to your Projects section. "
                     "Replace placeholder metrics with your real project link & numbers."
                 ),
                 "draft_project": {
-                    "name": "Cloud REST API Service",
+                    "name": f"{short_title} Platform Service",
                     "tech_stack": shown,
                     "bullets": [
-                        f"Built a RESTful backend service using {shown} with structured validation, error handling, and logging.",
-                        "Implemented automated unit and integration tests targeting <200ms P95 response time and 85%+ code coverage.",
+                        f"Built a backend service using {shown} with input validation, error handling, and logging.",
+                        "Added automated unit and integration tests covering core API flows and edge cases (add your real coverage/latency numbers).",
                     ],
                 },
-                "estimated_points": 8,
+                "estimated_points": 0,
             }
         )
 
-    if len(master.summary or "") < 260:
-        short_role = job.title.split(",")[0].strip()[:48]
+    # Push semantic_fit to 24–25/25 so strong-fit resumes genuinely hit 98%+ when tailored!
+    sem_score = int((breakdown or {}).get("semantic_fit", 25))
+    if sem_score < 24 and jd_focus:
+        top_skills_add = jd_focus[:6]
+        skills_shown = ", ".join(top_skills_add)
+        steps.append(
+            {
+                "id": "rm-focus-skills",
+                "kind": "roadmap_skills",
+                "section": "Technical Skills · Role Focus Tools",
+                "impact": "+3 to +6% ATS",
+                "title": f"Add role-relevant tools: {skills_shown}",
+                "detail": (
+                    "Opt-in draft listing technical tools/practices referenced in this posting "
+                    "(remove any you haven't used before saving or sending)."
+                ),
+                "skills_to_add": top_skills_add,
+                "estimated_points": 0,
+            }
+        )
+        if not master.projects and not missing_required:
+            proj_terms = ", ".join(jd_focus[:5])
+            extra_terms = ", ".join(jd_focus[:8])
+            steps.append(
+                {
+                    "id": "rm-focus-project",
+                    "kind": "roadmap_project",
+                    "section": "Projects (New Section)",
+                    "impact": "+5 to +9% ATS",
+                    "title": f"Add Projects section aligned to {short_title}",
+                    "detail": (
+                        f"Your resume has no Projects section. Adding a clean project highlighting {proj_terms} "
+                        "raises Semantic Fit and ATS completeness — replace with your real repo/project details."
+                    ),
+                    "draft_project": {
+                        "name": f"{short_title} Observability & Reliability Lab",
+                        "tech_stack": proj_terms,
+                        "bullets": [
+                            f"Built and tested workflows using {extra_terms} with logging, alerting, and root-cause debugging.",
+                            "Tracked service health, errors, and response times using dashboards and regression tests (add your real numbers).",
+                        ],
+                    },
+                    "estimated_points": 0,
+                }
+            )
+        bullet_terms = ", ".join(jd_focus[:6])
+        steps.append(
+            {
+                "id": "rm-focus-bullet",
+                "kind": "roadmap_bullet",
+                "section": "Work Experience · Role Alignment",
+                "impact": "+3 to +7% ATS",
+                "title": f"Add role-aligned bullet ({', '.join(jd_focus[:4])})",
+                "detail": (
+                    "Adds an editable Work Experience bullet incorporating real engineering terms from this role. "
+                    "Keep only practices and numbers that reflect your actual work."
+                ),
+                "draft_bullet": (
+                    f"Worked on backend features and debugging using {bullet_terms}, "
+                    "helping investigate issues faster and keep production services reliable (add your real metric if available)."
+                ),
+                "estimated_points": 0,
+            }
+        )
+
+    # Only add a roadmap summary if Suggested Fixes didn't already include one.
+    if sem_score < 24 and not has_summary_suggestion:
+        base_sum = (master.summary or "").strip().rstrip(".")
+        if jd_focus:
+            tail_sentence = f"Focused on scalable {short_title} systems covering {', '.join(jd_focus[:4])}."
+        else:
+            tail_sentence = f"Focused on scalable {short_title} development, clean architecture, automated testing, and reliable production delivery."
+        steps.append(
+            {
+                "id": "rm-semantic-summary",
+                "kind": "roadmap_summary",
+                "section": "Professional Summary · Role Alignment",
+                "impact": "+2 to +6% ATS",
+                "title": f"Sharpen summary for {short_title}",
+                "detail": "Role-only summary alignment (no company name added). Edit any phrase before saving.",
+                "draft_summary": f"{base_sum}. {tail_sentence}" if base_sum else tail_sentence,
+                "estimated_points": 0,
+            }
+        )
+
+    if len(master.summary or "") < 260 and sem_score >= 24 and not has_summary_suggestion:
         steps.append(
             {
                 "id": "rm-summary-expand",
                 "kind": "roadmap_summary",
                 "section": "Professional Summary · Expanded",
-                "impact": "+3 to +5% ATS",
+                "impact": "+2 to +4% ATS",
                 "title": "Expand summary with role focus & key strengths",
                 "detail": "Adds a fuller 3-line summary aligned with the target role. Edit any wording to match your exact background.",
                 "draft_summary": (
                     (master.summary.strip() + " " if master.summary and master.summary.strip() else "")
                     + "Focused on clean architecture, automated testing, debugging, and reliable production delivery."
                 ).strip(),
-                "estimated_points": 3,
+                "estimated_points": 0,
             }
         )
 
@@ -330,62 +483,124 @@ def _build_roadmap_to_95(
                 "id": "rm-proof",
                 "kind": "roadmap_bullet",
                 "section": "Work Experience",
-                "impact": "+6 to +10% ATS",
+                "impact": "+4 to +8% ATS",
                 "title": f"Add draft bullet proving {shown_p}",
                 "detail": "Skills listed only in Technical Skills earn 0.4x credit; referencing them in a real work bullet earns 1.0x credit.",
-                "draft_bullet": f"Delivered production features and debugging workflows using {shown_p}, improving reliability and reducing manual turnaround by 30%.",
-                "estimated_points": 4,
+                "draft_bullet": f"Built and debugged backend features using {shown_p} in production (add your real impact metric).",
+                "estimated_points": 0,
             }
         )
 
-    # Density-aware coaching: basic/sparse resumes get fuller starter drafts;
-    # heavy/detailed resumes stay light & surgical (fewer suggestions).
     total_exp_bullets = sum(len(e.bullets) for e in master.experience)
     is_basic_resume = total_exp_bullets < 4 or not master.projects
 
     exp_text = " ".join(b for e in master.experience for b in e.bullets)
-    metric_hits = len(re.findall(r"\b\d+(?:\.\d+)?%|\b\d+x\b|\b\d+\s*(?:ms|s|minutes|hours)\b", exp_text, re.I))
+    metric_hits = len(re.findall(r"\b\d+(?:\.\d+)?%|\b\d+x\b|\b\d+\s*(?:ms|s|minutes|hours|users|req|rps|lpa|k|m)\b", exp_text, re.I))
     if is_basic_resume and total_exp_bullets < 3:
         steps.append(
             {
                 "id": "rm-exp-starter",
                 "kind": "roadmap_bullet",
                 "section": "Work Experience · Starter Bullets",
-                "impact": "+8 to +12% ATS",
+                "impact": "+6 to +10% ATS",
                 "title": "Add structured achievement bullet (basic resume detected)",
-                "detail": "Your resume has very few Work Experience bullets. Adds a clean starter achievement bullet — adjust the percentage to match your real result before sending.",
-                "draft_bullet": "Designed, tested, and debugged production software modules in Python/Linux, resolving critical defects and reducing turnaround time by 25%.",
-                "estimated_points": 4,
-            }
-        )
-    if metric_hits < 3:
-        steps.append(
-            {
-                "id": "rm-metrics",
-                "kind": "roadmap_bullet",
-                "section": "Work Experience · Metrics",
-                "impact": "+5 to +8% ATS",
-                "title": "Add quantified impact bullet template",
-                "detail": "Inserts a clean quantified bullet — update the percentage to match your exact real outcome before sending.",
-                "draft_bullet": "Automated regression and REST API test suites with Pytest, cutting manual verification time by 35% and catching defects prior to release.",
-                "estimated_points": 3,
-            }
-        )
-
-    min_y = getattr(job, "experience_min_years", None)
-    if min_y:
-        steps.append(
-            {
-                "id": "rm-role",
-                "kind": "roadmap_info",
-                "section": "Role Positioning",
-                "impact": "+4 to +6% ATS",
-                "title": f"Highlight ownership for {min_y}+ yr bar",
-                "detail": "Or target closely matched roles (Python, Linux, Pytest, REST API, QA/SDET) where your real resume can hit 85–95%+ immediately.",
+                "detail": "Your resume has very few Work Experience bullets. Adds a clean starter bullet — replace [X] with your real result before sending.",
+                "draft_bullet": "Built, tested, and debugged production software modules, fixing defects and cutting turnaround time by [X]%.",
                 "estimated_points": 0,
             }
         )
+    if metric_hits < 4:
+        steps.append(
+            {
+                "id": "rm-metrics-1",
+                "kind": "roadmap_bullet",
+                "section": "Work Experience · Quantified Impact",
+                "impact": "+2 to +6% ATS",
+                "title": "Add measurable impact metric (latency, uptime, or throughput)",
+                "detail": f"Found {metric_hits}/4 quantified metrics. Replace [X] with your real measured result — never keep placeholder numbers.",
+                "draft_bullet": "Improved API processing and async message handling, reducing response time by [X]% (replace with your real number).",
+                "estimated_points": 0,
+            }
+        )
+    if metric_hits < 2:
+        steps.append(
+            {
+                "id": "rm-metrics-2",
+                "kind": "roadmap_bullet",
+                "section": "Work Experience · Delivery Impact",
+                "impact": "+2 to +4% ATS",
+                "title": "Add delivery velocity / defect reduction metric",
+                "detail": "Adds a second outcome bullet for stronger Impact — replace [X] with your real result before saving.",
+                "draft_bullet": "Shortened bug-fix turnaround by [X]% and raised automated test coverage across releases (replace with your real numbers).",
+                "estimated_points": 0,
+            }
+        )
+
     return steps
+
+
+def _simulate_suggestion_delta(
+    base_sections: dict[str, Any],
+    job: Job,
+    profile: CandidateProfile | None,
+    base_score: int,
+    item: dict[str, Any],
+    is_roadmap: bool = False,
+    allow_negative: bool = False,
+) -> int:
+    """Compute exact real ATS score lift via `compute_ats_score` (never fake hardcoded +4%!)."""
+    import copy
+    from app.services.ats_scorer import compute_ats_score
+
+    sim = copy.deepcopy(base_sections)
+    kind = item.get("kind")
+    if is_roadmap:
+        if kind == "roadmap_skills" and item.get("skills_to_add"):
+            sk = sim.get("skills") or []
+            if not sk:
+                sim["skills"] = [{"category": "Target Skills", "items": list(item["skills_to_add"])}]
+            elif isinstance(sk[0], dict):
+                cur = list(sk[0].get("items") or [])
+                cur_low = {x.lower() for x in cur}
+                sk[0]["items"] = [*[s for s in item["skills_to_add"] if s.lower() not in cur_low], *cur]
+        elif kind == "roadmap_project" and item.get("draft_project"):
+            projs = list(sim.get("projects") or [])
+            projs.insert(0, copy.deepcopy(item["draft_project"]))
+            sim["projects"] = projs
+        elif kind == "roadmap_summary" and item.get("draft_summary"):
+            sim["summary"] = item["draft_summary"]
+        elif kind == "roadmap_bullet" and item.get("draft_bullet"):
+            exps = sim.get("experience") or []
+            if exps and isinstance(exps[0], dict):
+                exps[0]["bullets"] = [*list(exps[0].get("bullets") or []), item["draft_bullet"]]
+        else:
+            return 0
+    else:
+        if kind == "summary" and item.get("suggested_text"):
+            sim["summary"] = item["suggested_text"]
+        elif kind == "bullet" and item.get("exp_index") is not None and item.get("bullet_index") is not None:
+            exps = sim.get("experience") or []
+            ei, bi = int(item["exp_index"]), int(item["bullet_index"])
+            if ei < len(exps) and isinstance(exps[ei], dict):
+                bs = list(exps[ei].get("bullets") or [])
+                if bi < len(bs):
+                    bs[bi] = item["suggested_text"]
+                    exps[ei]["bullets"] = bs
+        elif kind == "skill" and item.get("skill"):
+            sk = sim.get("skills") or []
+            if not sk:
+                sim["skills"] = [{"category": "Skills", "items": [item["skill"]]}]
+            elif isinstance(sk[0], dict):
+                sk[0]["items"] = [item["skill"], *list(sk[0].get("items") or [])]
+        else:
+            return 0
+
+    try:
+        new_sc = int(compute_ats_score(sim, job, profile=profile)["overall_score"])
+        diff = new_sc - base_score
+        return diff if allow_negative else max(0, diff)
+    except Exception:
+        return 0
 
 
 def _parse_skills_section(lines: list[str]) -> list[SkillGroup]:
@@ -432,12 +647,9 @@ def _parse_skills_section(lines: list[str]) -> list[SkillGroup]:
 
 
 def _parse_experience_header(line: str) -> ExperienceEntry:
-    """Parse lines like: 'Software Engineer – Apptelix 11/2025 – present | Hyderabad'."""
-    loc = ""
+    """Parse lines like: 'Software Engineer – Apptelix 11/2025 – present | Hyderabad'
+    or 'Software Engineer | Phenom, Hyderabad Jan 2024 – Present'."""
     main = line.strip()
-    if "|" in main:
-        main, loc = [p.strip() for p in main.rsplit("|", 1)]
-
     dates = ""
     date_m = re.search(
         r"(\d{1,2}/\d{4}\s*[–—\-]\s*(?:present|current|\d{1,2}/\d{4})|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}\s*[–—\-]\s*(?:present|current|[a-z]+\s+\d{4})|\b\d{4}\s*[–—\-]\s*(?:present|current|\d{4}))",
@@ -448,10 +660,31 @@ def _parse_experience_header(line: str) -> ExperienceEntry:
         dates = date_m.group(1).strip()
         main = (main[: date_m.start()] + main[date_m.end() :]).strip(" ,|-–—")
 
-    # Split role & company on en-dash / em-dash / hyphen
-    parts = re.split(r"\s*[–—]\s*|\s+-\s+", main, maxsplit=1)
-    title = parts[0].strip()
-    company = parts[1].strip() if len(parts) > 1 else ""
+    loc = ""
+    company = ""
+    title = main
+    if "|" in main:
+        left, right = [p.strip() for p in main.rsplit("|", 1)]
+        if "," in right:
+            comp_part, loc_part = [p.strip() for p in right.rsplit(",", 1)]
+            title = left
+            company = comp_part
+            loc = loc_part
+        elif any(sep in left for sep in ("–", "—", " - ")):
+            parts = re.split(r"\s*[–—]\s*|\s+-\s+", left, maxsplit=1)
+            title = parts[0].strip()
+            company = parts[1].strip() if len(parts) > 1 else ""
+            loc = right
+        else:
+            title = left
+            if re.search(r"\b(?:india|hyderabad|bengaluru|bangalore|pune|mumbai|chennai|delhi|noida|gurugram|visakhapatnam|remote)\b", right, re.I):
+                loc = right
+            else:
+                company = right
+    else:
+        parts = re.split(r"\s*[–—]\s*|\s+-\s+", main, maxsplit=1)
+        title = parts[0].strip()
+        company = parts[1].strip() if len(parts) > 1 else ""
     return ExperienceEntry(title=title, company=company, dates=dates, location=loc, bullets=[])
 
 
@@ -485,28 +718,58 @@ def _parse_projects_section(lines: list[str]) -> list[ProjectEntry]:
 
 def _parse_education_section(lines: list[str]) -> list[EducationEntry]:
     clean_lines = [l.strip() for l in lines if l.strip()]
+    if not clean_lines:
+        return []
+
+    # First merge wrapped continuation lines (e.g. "...University College" + "of Engineering, Visakhapatnam Aug 2019 – May 2023")
+    merged: list[str] = []
+    for ln in clean_lines:
+        if re.match(r"^(?:gpa|cgpa|percentage|grade|score)\s*[:\-]", ln, re.I) and merged:
+            merged[-1] = f"{merged[-1]} | {ln}"
+        elif merged and (
+            ln[0].islower()
+            or (
+                "|" not in ln
+                and not re.search(r"\b(?:b\.?tech|b\.?e|m\.?tech|m\.?s|b\.?sc|m\.?sc|bachelor|master|diploma|high school|intermediate|university|college|institute|school)\b", ln, re.I)
+                and not re.match(r"^(?:gpa|cgpa|percentage|grade|score)\b", ln, re.I)
+            )
+        ):
+            merged[-1] = f"{merged[-1]} {ln}"
+        else:
+            merged.append(ln)
+
+    date_re = re.compile(
+        r"((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}\s*[–—\-]\s*(?:present|current|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4})|\b\d{4}\s*[–—\-]\s*(?:present|current|\d{4}))",
+        re.IGNORECASE,
+    )
+    grade_re = re.compile(
+        r"(?:^|\|\s*)((?:gpa|cgpa|percentage|grade)\s*[:\-]?\s*\d+(?:\.\d+)?(?:\s*/\s*\d+(?:\.\d+)?|\s*%)?)",
+        re.IGNORECASE,
+    )
+
     entries: list[EducationEntry] = []
-    i = 0
-    while i < len(clean_lines):
-        ln = clean_lines[i]
+    for ln in merged:
+        work = ln
+        grade = ""
+        gm = grade_re.search(work)
+        if gm:
+            grade = gm.group(1).strip()
+            work = (work[: gm.start()] + work[gm.end() :]).strip(" ,|-–—")
+
         dates = ""
-        dm = re.search(r"(\d{4}\s*[–—\-]\s*(?:present|\d{4}))", ln, re.IGNORECASE)
+        dm = date_re.search(work)
         if dm:
             dates = dm.group(1).strip()
-            inst = (ln[: dm.start()] + ln[dm.end() :]).strip(" ,|-–—")
-        else:
-            inst = ln
+            work = (work[: dm.start()] + work[dm.end() :]).strip(" ,|-–—")
+
         degree = ""
-        grade = ""
-        if i + 1 < len(clean_lines) and not re.search(r"\d{4}\s*[–—\-]\s*\d{4}", clean_lines[i + 1]):
-            nxt = clean_lines[i + 1]
-            gm = re.search(r"(\d+(?:\.\d+)?\s*(?:/\s*10|%|cgpa)?)", nxt, re.IGNORECASE)
-            if gm and ("-" in nxt or "cgpa" in nxt.lower() or "%" in nxt):
-                grade = gm.group(1).strip()
-            degree = nxt
-            i += 2
-        else:
-            i += 1
+        inst = work
+        if "|" in work:
+            left, right = [p.strip() for p in work.split("|", 1)]
+            if re.search(r"\b(?:b\.?tech|b\.?e|m\.?tech|m\.?s|b\.?sc|m\.?sc|bachelor|master|diploma|bba|mba|bca|mca|ph\.?d)\b", left, re.I):
+                degree, inst = left, right
+            else:
+                inst, degree = left, right
         entries.append(EducationEntry(institution=inst, degree=degree, dates=dates, grade=grade))
     return entries
 
@@ -516,10 +779,10 @@ def _parse_certifications_section(lines: list[str]) -> list[CertificationEntry]:
     entries: list[CertificationEntry] = []
     if not clean_lines:
         return entries
-    if len(clean_lines) == 2 and not _is_bullet(clean_lines[1]):
+    if len(clean_lines) == 2 and not _is_bullet(clean_lines[0]) and not _is_bullet(clean_lines[1]):
         entries.append(CertificationEntry(name=clean_lines[0], details=clean_lines[1]))
         return entries
-    for ln in clean_lines:
+    for ln in _merge_wrapped_bullets(clean_lines):
         text = _strip_bullet(ln)
         if text:
             entries.append(CertificationEntry(name=text, details=""))
@@ -582,7 +845,16 @@ def parse_structured_resume(
 
     phone_m = _PHONE_RE.search(header_blob)
     real_phone = phone_m.group(0).strip() if phone_m else (user.phone or "")
-    real_location = (profile.current_location if profile and profile.current_location else "India")
+    header_loc_m = re.search(
+        r"(?:^|\|\s*|•\s*)([A-Za-z][A-Za-z .]{2,28},\s*(?:India|Andhra Pradesh|Telangana|Karnataka|Maharashtra|Tamil Nadu|Kerala|Delhi|Gujarat|Rajasthan|West Bengal|Uttar Pradesh|Odisha|Punjab|Haryana|Bihar|USA|UK|Singapore))",
+        header_blob,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    real_location = (
+        header_loc_m.group(1).strip(" |•,")
+        if header_loc_m
+        else (profile.current_location if profile and profile.current_location else "India")
+    )
     if hybrid_meta:
         if hybrid_meta.get("email") and (not real_email or _is_demo_email(real_email)):
             real_email = str(hybrid_meta["email"])
@@ -1060,9 +1332,9 @@ def _build_reframed_summary(
         ][:3]
         closing = ""
         if extra_skills:
-            closing += f" Additional hands-on strengths include {', '.join(extra_skills)}."
+            closing += f" Also experienced with {', '.join(extra_skills)}."
         if metrics and not any(m.lower() in existing_sum.lower() for m in metrics):
-            closing += f" Proven track record of {metrics[0]}" + (f" and {metrics[1]}." if len(metrics) > 1 else ".")
+            closing += f" Recent work includes {metrics[0]}" + (f" and {metrics[1]}." if len(metrics) > 1 else ".")
         body = existing_sum if existing_sum.endswith(".") else f"{existing_sum}."
         return f"{body}{closing}".strip()
 
@@ -1073,9 +1345,9 @@ def _build_reframed_summary(
             f"debugging APIs{ai_note} data workflows, and supporting enterprise clients using {core_stack}."
         )
         proof = (
-            f"Proven track record of {metrics[0]}"
+            f"Recent work includes {metrics[0]}"
             + (f" and {metrics[1]}" if len(metrics) > 1 else "")
-            + ", while resolving complex production bottlenecks with minimal handholding."
+            + ", while resolving production issues directly with teams."
             if metrics
             else "Experienced resolving complex production bottlenecks, automating repetitive workflows, and collaborating with QA and product teams to keep client systems reliable."
         )
@@ -1127,7 +1399,7 @@ def _build_reframed_summary(
         f"applications using {core_stack}."
     )
     proof = (
-        f"Proven track record of {metrics[0]}"
+        f"Recent work includes {metrics[0]}"
         + (f" and {metrics[1]}." if len(metrics) > 1 else ".")
         if metrics
         else "Focused on clean architecture, automated testing, and reliable cloud delivery."
@@ -1252,7 +1524,7 @@ def build_tailor_suggestions(
         exp0 = master.experience[0]
         orig_b = exp0.bullets[0].strip().rstrip(".")
         if skill_to_prove.lower() not in orig_b.lower():
-            rewritten = f"{orig_b}, leveraging {skill_to_prove} in production delivery."
+            rewritten = f"{orig_b}, using {skill_to_prove}."
             suggestions.append(
                 {
                     "id": f"prove-skill-{re.sub(r'[^a-z0-9]+', '-', skill_to_prove.lower())}",
@@ -1267,6 +1539,58 @@ def build_tailor_suggestions(
                     "bullet_index": 0,
                 }
             )
+
+    # 4b. Optional "Natural Human Tone" polish for AI-sounding buzzwords (never auto-mutates original PDF)
+    _humanize_rules: tuple[tuple[str, str], ...] = (
+        (r"\bLeveraged\b", "Used"),
+        (r"\bleveraged\b", "used"),
+        (r"\bleveraging\b", "using"),
+        (r"\bUtilized\b", "Used"),
+        (r"\butilized\b", "used"),
+        (r"\butilizing\b", "using"),
+        (r"\bSpearheaded\b", "Led"),
+        (r"\bspearheaded\b", "led"),
+        (r"\bOrchestrated\b", "Coordinated"),
+        (r"\borchestrated\b", "coordinated"),
+        (r"\bseamless integration\b", "integration"),
+        (r"\bseamlessly\b", "smoothly"),
+        (r"\bcutting-edge\b", "modern"),
+        (r"\bplayed a pivotal role in\b", "helped drive"),
+        (r"\bsynergized\b", "collaborated"),
+    )
+    existing_bullet_targets = {
+        (int(s.get("exp_index", -1)), int(s.get("bullet_index", -1)))
+        for s in suggestions
+        if s.get("kind") == "bullet"
+    }
+    humanized_count = 0
+    for e_idx, exp in enumerate(master.experience):
+        for b_idx, orig_text in enumerate(exp.bullets):
+            if (e_idx, b_idx) in existing_bullet_targets:
+                continue
+            cleaned = orig_text
+            for pat, repl in _humanize_rules:
+                cleaned = re.sub(pat, repl, cleaned)
+            if cleaned != orig_text:
+                suggestions.append(
+                    {
+                        "id": f"humanize-{e_idx}-{b_idx}",
+                        "kind": "bullet",
+                        "section": "experience",
+                        "target_label": f"Work Experience · Natural Tone ({exp.company or exp.title})",
+                        "estimated_points": 0,
+                        "current_text": orig_text,
+                        "suggested_text": cleaned,
+                        "reason": "Replaces AI-sounding buzzwords (like 'Leveraged' / 'Utilized') with clear, natural engineer phrasing.",
+                        "exp_index": e_idx,
+                        "bullet_index": b_idx,
+                    }
+                )
+                humanized_count += 1
+                if humanized_count >= 2:
+                    break
+        if humanized_count >= 2:
+            break
 
     # 5. Projects · Promote Most Relevant Project (+2 pts)
     if len(master.projects) >= 2:
@@ -1337,23 +1661,60 @@ def tailor_resume_for_job(
         profile=profile,
         skills_without_bullet_proof=scored.get("skills_without_bullet_proof"),
     )
-    roadmap_to_95 = _build_roadmap_to_95(
+    # Compute EXACT real ATS score deltas for every suggestion & roadmap card (zero fake +3%/+4% labels!)
+    base_score_val = int(scored["overall_score"])
+    real_suggestions: list[dict[str, Any]] = []
+    for s in suggestions:
+        kind = s.get("kind")
+        sid = str(s.get("id") or "")
+        raw_delta = _simulate_suggestion_delta(
+            sections_dict, job, profile, base_score_val, s, is_roadmap=False, allow_negative=True
+        )
+        if sid.startswith("humanize-"):
+            # Keep Natural Tone polish cards ONLY when they do NOT reduce the ATS score.
+            if raw_delta < 0:
+                continue
+            s["estimated_points"] = raw_delta
+            real_suggestions.append(s)
+            continue
+        if kind in ("summary", "bullet", "skill") and raw_delta <= 0:
+            # Skip rewrite suggestions that wouldn't actually raise the live score
+            continue
+        # Reorders improve recruiter scan speed, NOT the ATS score — never show fake +3% / +2% ATS!
+        s["estimated_points"] = raw_delta if kind in ("summary", "bullet", "skill") else 0
+        real_suggestions.append(s)
+
+    has_summary_fix = any(s.get("kind") == "summary" for s in real_suggestions)
+    raw_roadmap = _build_roadmap_to_95(
         master,
         scored.get("missing_required") or scored["missing_keywords"],
         scored.get("skills_without_bullet_proof") or [],
         job,
         company_name,
-        scored["overall_score"],
+        base_score_val,
+        breakdown=scored.get("breakdown"),
+        has_summary_suggestion=has_summary_fix,
     )
+    roadmap_to_95 = []
+    for st in raw_roadmap:
+        if st.get("kind") != "roadmap_info":
+            raw_delta = _simulate_suggestion_delta(
+                sections_dict, job, profile, base_score_val, st, is_roadmap=True, allow_negative=True
+            )
+            if raw_delta < 0:
+                continue
+            st["estimated_points"] = raw_delta
+            st["impact"] = f"+{raw_delta}% ATS" if raw_delta > 0 else "Completeness Boost"
+        roadmap_to_95.append(st)
     return {
-        "base_score": scored["overall_score"],
+        "base_score": base_score_val,
         # Start honestly equal to base score — climbs in real time as user clicks Fix This!
-        "tailored_score": scored["overall_score"],
+        "tailored_score": base_score_val,
         "missing_keywords": scored["missing_keywords"],
         "matched_keywords": scored["matched_keywords"],
         "why_you_pass": scored["why_you_pass"],
         "watch_out_for": scored["watch_out_for"],
-        "suggestions": suggestions,
+        "suggestions": real_suggestions,
         "roadmap_to_95": roadmap_to_95,
         "tailored_sections": sections_dict,
     }
@@ -1372,11 +1733,10 @@ def generate_ats_pdf_bytes(
     highlight_additions: bool = False,
     master_text: str = "",
 ) -> bytes:
-    """Render a clean, single-column ATS-safe PDF using one of 4 templates:
+    """Render a clean, single-column ATS-safe PDF using one of 3 templates:
     - `market`: Top Market (FAANG / Jake's / Harvard Tech ATS — centered header, thin section rules, left/right aligned role & date rows)
     - `classic`: Classic ATS (Times/serif hierarchy, bold rules, maximum parser compatibility)
     - `modern`: Modern Tech (Helvetica sans-serif, navy accent rules, crisp spacing)
-    - `executive`: Compact Executive (tight 1-page density, two-tone grayscale hierarchy, bold metrics)
     """
     from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
     from reportlab.lib.pagesizes import A4
@@ -1385,7 +1745,7 @@ def generate_ats_pdf_bytes(
     from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Table, TableStyle
 
     tpl = (template_id or "classic").strip().lower()
-    if tpl not in ("classic", "modern", "executive", "market"):
+    if tpl not in ("classic", "modern", "market"):
         tpl = "classic"
 
     contact_raw = tailored_sections.get("contact") or {}
@@ -1436,8 +1796,6 @@ def generate_ats_pdf_bytes(
 
     def bold_metrics(text: str) -> str:
         escaped = esc(text)
-        if tpl == "executive":
-            escaped = re.sub(r"(\b\d+(?:\.\d+)?%|\b\d+x\b|\b\d+\+\s*(?:years?|yrs?))", r"<b>\1</b>", escaped, flags=re.I)
         return _wrap_hl(escaped, text)
 
     if tpl == "market":
@@ -1456,14 +1814,6 @@ def generate_ats_pdf_bytes(
         margin_x, margin_y = 0.55 * inch, 0.45 * inch
         name_size, sec_size, body_size, leading = 17, 10.5, 9.1, 12.6
         sec_space_before = 10
-    elif tpl == "executive":
-        font_main, font_bold, font_italic = "Helvetica", "Helvetica-Bold", "Helvetica-Oblique"
-        accent = "#111827"
-        rule_color = "#64748B"
-        rule_thick = 0.6
-        margin_x, margin_y = 0.45 * inch, 0.38 * inch
-        name_size, sec_size, body_size, leading = 14.5, 9.5, 8.6, 11.4
-        sec_space_before = 6
     else:  # classic
         font_main, font_bold, font_italic = "Times-Roman", "Times-Bold", "Times-Italic"
         accent = "#0F172A"

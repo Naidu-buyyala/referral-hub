@@ -48,7 +48,6 @@ import type {
   JobsFacetsResponse,
   PaginatedJobsResponse,
   SortByOption,
-  SupportedCompanyOut,
 } from "../types/job";
 
 const EXPERIENCE_PRESETS = [
@@ -125,7 +124,7 @@ export default function VerifiedJobsPage({
   onConsumeInitialCompany,
   onNavigate,
 }: VerifiedJobsPageProps) {
-  const { user, authFetch } = useAuth();
+  const { user, loading: authLoading, authFetch } = useAuth();
   const { pushToast } = useToast();
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -166,15 +165,30 @@ export default function VerifiedJobsPage({
     const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
     return p.get("exp") || null;
   });
-  const [shortlistOnly, setShortlistOnly] = useState(() => {
-    const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
-    return p.get("shortlist") === "true";
-  });
+  const explicitShortlistParamRef = useRef<"true" | "false" | null>(
+    (() => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlVal = urlParams.get("shortlist");
+      if (urlVal === "true" || urlVal === "false") return urlVal;
+      const savedVal = new URLSearchParams(
+        sessionStorage.getItem("referhub_jobs_filters") || ""
+      ).get("shortlist");
+      // Only restore explicit "true" from sessionStorage; never let a stale "false" override Pro default on fresh URL reload
+      return savedVal === "true" ? "true" : null;
+    })()
+  );
+  const [shortlistOnly, setShortlistOnly] = useState(
+    () => explicitShortlistParamRef.current === "true"
+  );
   const [isPro, setIsPro] = useState(false);
+  const [proChecked, setProChecked] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
-  const [postedWithinDays, setPostedWithinDays] = useState<30 | 60>(() => {
+  const [postedWithinDays, setPostedWithinDays] = useState<1 | 7 | 15>(() => {
     const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
-    return p.get("days") === "60" ? 60 : 30;
+    const raw = p.get("days");
+    if (raw === "1") return 1;
+    if (raw === "7") return 7;
+    return 15;
   });
   const [sortBy, setSortBy] = useState<SortByOption>(() => {
     const p = new URLSearchParams(window.location.search || sessionStorage.getItem("referhub_jobs_filters") || "");
@@ -185,33 +199,47 @@ export default function VerifiedJobsPage({
     const num = Number(p.get("page") || 1);
     return Number.isFinite(num) && num >= 1 ? num : 1;
   });
-  const [companyFilterQuery, setCompanyFilterQuery] = useState("");
   const [cityFilterQuery, setCityFilterQuery] = useState("");
+  const [showAllCities, setShowAllCities] = useState(false);
 
-  const [companiesDirectory, setCompaniesDirectory] = useState<SupportedCompanyOut[]>([]);
-  const [searchedCompanies, setSearchedCompanies] = useState<SupportedCompanyOut[]>([]);
   const [facets, setFacets] = useState<JobsFacetsResponse | null>(null);
   const [jobsData, setJobsData] = useState<PaginatedJobsResponse | null>(null);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (authLoading) {
+      // Wait for AuthContext to restore logged-in user before touching shortlistOnly or proChecked
+      return;
+    }
     if (!user) {
       setIsPro(false);
       setShortlistOnly(false);
+      setProChecked(true);
       return;
     }
     let active = true;
+    setProChecked(false);
     authFetch("/api/v1/subscriptions/me")
       .then((res) => (res.ok ? res.json() : null))
       .then((d) => {
-        if (active && d) setIsPro(Boolean(d.is_pro));
+        if (!active) return;
+        const proActive = Boolean(d?.is_pro);
+        setIsPro(proActive);
+        if (proActive && explicitShortlistParamRef.current !== "false") {
+          setShortlistOnly(true);
+        } else if (!proActive) {
+          setShortlistOnly(false);
+        }
+        setProChecked(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setProChecked(true);
+      });
     return () => {
       active = false;
     };
-  }, [user, authFetch]);
+  }, [authLoading, user?.id, authFetch]);
 
   const [detailJob, setDetailJob] = useState<JobDetailOut | null>(null);
   const [detailTab, setDetailTab] = useState<"details" | "insights">("details");
@@ -256,6 +284,7 @@ export default function VerifiedJobsPage({
 
   // Persist active filters to URL query string (replaceState) & sessionStorage
   useEffect(() => {
+    if (authLoading || !proChecked) return;
     const sp = new URLSearchParams();
     if (debouncedQuery) sp.set("q", debouncedQuery);
     selectedCompanies.forEach((c) => sp.append("companies", c));
@@ -264,8 +293,12 @@ export default function VerifiedJobsPage({
     selectedWorkplaces.forEach((w) => sp.append("workplace_type", w));
     selectedSkills.forEach((s) => sp.append("skills", s));
     if (selectedExpPreset) sp.set("exp", selectedExpPreset);
-    if (shortlistOnly) sp.set("shortlist", "true");
-    if (postedWithinDays !== 30) sp.set("days", String(postedWithinDays));
+    if (shortlistOnly) {
+      sp.set("shortlist", "true");
+    } else if (explicitShortlistParamRef.current === "false") {
+      sp.set("shortlist", "false");
+    }
+    if (postedWithinDays !== 15) sp.set("days", String(postedWithinDays));
     if (sortBy !== "newest") sp.set("sort", sortBy);
     if (page > 1) sp.set("page", String(page));
     const qs = sp.toString();
@@ -283,6 +316,8 @@ export default function VerifiedJobsPage({
     selectedSkills,
     selectedExpPreset,
     shortlistOnly,
+    authLoading,
+    proChecked,
     postedWithinDays,
     sortBy,
     page,
@@ -312,14 +347,9 @@ export default function VerifiedJobsPage({
     let active = true;
     async function loadMeta() {
       try {
-        const [cRes, fRes] = await Promise.all([
-          fetch(apiUrl("/api/v1/companies?limit=5000&has_active_jobs=true")),
-          fetch(apiUrl(`/api/v1/jobs/facets?posted_within_days=${postedWithinDays}`)),
-        ]);
-        if (cRes.ok && active) {
-          const compData: SupportedCompanyOut[] = await cRes.json();
-          if (Array.isArray(compData)) setCompaniesDirectory(compData);
-        }
+        const fRes = await fetch(
+          apiUrl(`/api/v1/jobs/facets?posted_within_days=${postedWithinDays}`)
+        );
         if (fRes.ok && active) {
           const data: JobsFacetsResponse = await fRes.json();
           setFacets(data);
@@ -344,33 +374,7 @@ export default function VerifiedJobsPage({
   }, [postedWithinDays]);
 
   useEffect(() => {
-    const q = companyFilterQuery.trim();
-    if (!q) {
-      setSearchedCompanies([]);
-      return;
-    }
-    let active = true;
-    const timer = window.setTimeout(() => {
-      const qs = new URLSearchParams({
-        search: q,
-        limit: "100",
-        offset: "0",
-        has_active_jobs: "true",
-      });
-      fetch(apiUrl(`/api/v1/companies?${qs.toString()}`))
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data: SupportedCompanyOut[] | null) => {
-          if (active && Array.isArray(data)) setSearchedCompanies(data);
-        })
-        .catch(() => {});
-    }, 300);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [companyFilterQuery]);
-
-  useEffect(() => {
+    if (authLoading || !proChecked) return;
     let active = true;
     const controller = new AbortController();
 
@@ -459,6 +463,8 @@ export default function VerifiedJobsPage({
     selectedSkills,
     selectedExpPreset,
     shortlistOnly,
+    authLoading,
+    proChecked,
     postedWithinDays,
     sortBy,
     page,
@@ -481,7 +487,6 @@ export default function VerifiedJobsPage({
   function clearAllFilters() {
     setSearchInput("");
     setDebouncedQuery("");
-    setCompanyFilterQuery("");
     setCityFilterQuery("");
     setSelectedCompanies([]);
     setSelectedRoles([]);
@@ -489,8 +494,9 @@ export default function VerifiedJobsPage({
     setSelectedWorkplaces([]);
     setSelectedSkills([]);
     setSelectedExpPreset(null);
+    if (isPro) explicitShortlistParamRef.current = "false";
     setShortlistOnly(false);
-    setPostedWithinDays(30);
+    setPostedWithinDays(15);
     setSortBy("newest");
   }
 
@@ -547,14 +553,17 @@ export default function VerifiedJobsPage({
       pills.push({
         key: "shortlist-only",
         label: exp && exp > 0 ? `Resume Shortlist (${exp} yrs ±1 & role)` : "Resume Shortlist (role match)",
-        onRemove: () => setShortlistOnly(false),
+        onRemove: () => {
+          explicitShortlistParamRef.current = "false";
+          setShortlistOnly(false);
+        },
       });
     }
-    if (postedWithinDays !== 30) {
+    if (postedWithinDays !== 15) {
       pills.push({
         key: `days-${postedWithinDays}`,
-        label: `Last ${postedWithinDays} days`,
-        onRemove: () => setPostedWithinDays(30),
+        label: postedWithinDays === 1 ? "Today (Last 1 day)" : `Last ${postedWithinDays} days`,
+        onRemove: () => setPostedWithinDays(15),
       });
     }
     for (const s of selectedSkills) {
@@ -740,7 +749,11 @@ export default function VerifiedJobsPage({
                   setProModalOpen(true);
                   return;
                 }
-                setShortlistOnly((prev) => !prev);
+                setShortlistOnly((prev) => {
+                  const next = !prev;
+                  explicitShortlistParamRef.current = next ? "true" : "false";
+                  return next;
+                });
               }}
               title={
                 isPro
@@ -770,11 +783,12 @@ export default function VerifiedJobsPage({
             <select
               aria-label="Freshness window"
               value={postedWithinDays}
-              onChange={(e) => setPostedWithinDays(Number(e.target.value) as 30 | 60)}
+              onChange={(e) => setPostedWithinDays(Number(e.target.value) as 1 | 7 | 15)}
               className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
             >
-              <option value={30}>Last 30 days</option>
-              <option value={60}>Last 60 days</option>
+              <option value={1}>Today (1 day)</option>
+              <option value={7}>Last 7 days</option>
+              <option value={15}>Last 15 days</option>
             </select>
           </div>
         </div>
@@ -808,19 +822,6 @@ export default function VerifiedJobsPage({
               </kbd>
             )}
           </div>
-
-          <select
-            aria-label="Sort jobs"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortByOption)}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-2xs focus:border-indigo-500 focus:outline-none"
-          >
-            {SORT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
 
           <button
             type="button"
@@ -961,111 +962,16 @@ export default function VerifiedJobsPage({
               </div>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Company">
-              <div className="space-y-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={companyFilterQuery}
-                    onChange={(e) => setCompanyFilterQuery(e.target.value)}
-                    placeholder="Filter companies..."
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-7 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-                  />
-                  {companyFilterQuery && (
-                    <button
-                      type="button"
-                      aria-label="Clear company filter"
-                      onClick={() => setCompanyFilterQuery("")}
-                      className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-
-                {(() => {
-                  const q = companyFilterQuery.trim();
-                  const visible: SupportedCompanyOut[] = q
-                    ? searchedCompanies
-                    : companiesDirectory;
-
-                  return (
-                    <div className="space-y-2">
-                      {!q && visible.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {visible.slice(0, 6).map((chip) => {
-                            const activeChip = selectedCompanies.includes(chip.name);
-                            return (
-                              <button
-                                key={`chip-${chip.slug}`}
-                                type="button"
-                                onClick={() =>
-                                  toggleValue(
-                                    selectedCompanies,
-                                    chip.name,
-                                    setSelectedCompanies
-                                  )
-                                }
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${
-                                  activeChip
-                                    ? "border-indigo-600 bg-indigo-600 text-white"
-                                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                                }`}
-                              >
-                                {chip.name}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
-                        {visible.length === 0 ? (
-                          <p className="px-2 py-2 text-xs text-slate-400">
-                            {q
-                              ? "No matching companies."
-                              : "Type above to search any company in India."}
-                          </p>
-                        ) : (
-                          visible.map((item) => (
-                            <label
-                              key={item.slug}
-                              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 transition hover:bg-slate-50"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={selectedCompanies.includes(item.name)}
-                                onChange={() =>
-                                  toggleValue(
-                                    selectedCompanies,
-                                    item.name,
-                                    setSelectedCompanies
-                                  )
-                                }
-                                className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                              />
-                              <span className="min-w-0 flex-1 truncate font-medium">
-                                {item.name}
-                              </span>
-                              {(item.verified_referrers_count ?? 0) > 0 && (
-                                <span
-                                  title={`${item.verified_referrers_count} verified referrer(s) active`}
-                                  className="h-2 w-2 shrink-0 rounded-full bg-emerald-500"
-                                />
-                              )}
-                            </label>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            </CollapsibleSection>
-
             <CollapsibleSection title="Role Category">
               <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
-                {(facets?.roles ?? []).map((item) => (
+                {[...(facets?.roles ?? [])]
+                  .sort((a, b) => {
+                    const aOther = a.role.trim().toLowerCase() === "other" ? 1 : 0;
+                    const bOther = b.role.trim().toLowerCase() === "other" ? 1 : 0;
+                    if (aOther !== bOther) return aOther - bOther;
+                    return b.count - a.count;
+                  })
+                  .map((item) => (
                   <label
                     key={item.role}
                     className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-sm transition hover:bg-slate-50"
@@ -1116,45 +1022,93 @@ export default function VerifiedJobsPage({
 
                 {(() => {
                   const cq = cityFilterQuery.trim().toLowerCase();
-                  const visibleCities = (facets?.locations ?? []).filter((item) =>
+                  const filteredCities = (facets?.locations ?? []).filter((item) =>
                     !cq || item.city.toLowerCase().includes(cq)
                   );
+                  const orderedCities = [
+                    ...filteredCities.filter((c) => selectedLocations.includes(c.city)),
+                    ...filteredCities.filter((c) => !selectedLocations.includes(c.city)),
+                  ];
+                  const cityLimit = cq || showAllCities ? orderedCities.length : Math.max(10, selectedLocations.length);
+                  const visibleCities = orderedCities.slice(0, cityLimit);
+                  const remainingCities = Math.max(0, orderedCities.length - visibleCities.length);
+
                   return (
-                    <div className="max-h-48 space-y-1 overflow-y-auto pr-1">
-                      {visibleCities.length === 0 ? (
-                        <p className="px-2 py-2 text-xs text-slate-400">
-                          No matching cities.
-                        </p>
-                      ) : (
-                        visibleCities.map((item) => (
-                          <label
-                            key={item.city}
-                            className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-sm transition hover:bg-slate-50"
-                          >
-                            <span className="flex items-center gap-2 text-slate-700">
-                              <input
-                                type="checkbox"
-                                checked={selectedLocations.includes(item.city)}
-                                onChange={() =>
-                                  toggleValue(
-                                    selectedLocations,
-                                    item.city,
-                                    setSelectedLocations
-                                  )
-                                }
-                                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                              />
-                              <span className="text-xs font-medium">{item.city}</span>
-                            </span>
-                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                              {item.count}
-                            </span>
-                          </label>
-                        ))
+                    <div className="space-y-1.5">
+                      <div className="max-h-52 space-y-0.5 overflow-y-auto pr-1">
+                        {visibleCities.length === 0 ? (
+                          <p className="px-2 py-2 text-xs text-slate-400">
+                            No matching cities.
+                          </p>
+                        ) : (
+                          visibleCities.map((item) => (
+                            <label
+                              key={item.city}
+                              className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-sm transition hover:bg-slate-50"
+                            >
+                              <span className="flex items-center gap-2 text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedLocations.includes(item.city)}
+                                  onChange={() =>
+                                    toggleValue(
+                                      selectedLocations,
+                                      item.city,
+                                      setSelectedLocations
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                />
+                                <span className="text-xs font-medium">{item.city}</span>
+                              </span>
+                              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                                {item.count}
+                              </span>
+                            </label>
+                          ))
+                        )}
+                      </div>
+                      {!cq && filteredCities.length > 10 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllCities((v) => !v)}
+                          className="w-full rounded-lg px-2 py-1 text-left text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50"
+                        >
+                          {showAllCities
+                            ? "Show less"
+                            : `Show ${remainingCities} more cities`}
+                        </button>
                       )}
                     </div>
                   );
                 })()}
+              </div>
+            </CollapsibleSection>
+
+            <CollapsibleSection title="Sort By">
+              <div className="space-y-1">
+                {SORT_OPTIONS.map((opt) => {
+                  const active = sortBy === opt.value;
+                  return (
+                    <label
+                      key={opt.value}
+                      className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition ${
+                        active
+                          ? "bg-indigo-50 font-semibold text-indigo-700"
+                          : "font-medium text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="sort_jobs"
+                        checked={active}
+                        onChange={() => setSortBy(opt.value)}
+                        className="h-3.5 w-3.5 border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
               </div>
             </CollapsibleSection>
 
@@ -1362,7 +1316,16 @@ export default function VerifiedJobsPage({
                               </span>
                             )}
                             {typeof job.match_score === "number" && (
-                              <Badge variant="emerald" className="font-mono text-[11px] font-bold tabular-nums">
+                              <Badge
+                                variant={
+                                  job.match_score >= 75
+                                    ? "emerald"
+                                    : job.match_score >= 55
+                                      ? "amber"
+                                      : "rose"
+                                }
+                                className="font-mono text-[11px] font-bold tabular-nums"
+                              >
                                 {job.match_score}% Match
                               </Badge>
                             )}
@@ -1448,23 +1411,6 @@ export default function VerifiedJobsPage({
                                 Pro
                               </span>
                             )}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openJobDetail(job.id, "details")}
-                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                          >
-                            Details
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openJobDetail(job.id, "insights")}
-                            className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                          >
-                            <MessageSquareText className="h-3 w-3" />
-                            Interview &amp; CTC Insights ({job.insights_count ?? 0})
                           </button>
                         </div>
                       </div>
@@ -1641,7 +1587,7 @@ export default function VerifiedJobsPage({
                 }`}
               >
                 <MessageSquareText className="h-3.5 w-3.5" />
-                Interview &amp; CTC Insights ({detailJob.insights_count ?? 0})
+                Interview Guide
               </button>
             </div>
 
@@ -1652,13 +1598,18 @@ export default function VerifiedJobsPage({
                 defaultRoleTitle={detailJob.title}
                 defaultLocation={detailJob.locations[0]}
                 defaultExperienceYears={detailJob.experience_min_years}
+                experienceLabel={detailJob.experience_label}
+                jobSkills={detailJob.skills}
+                jobDescription={detailJob.description || detailJob.about_description || ""}
                 onRequireLogin={() => {
                   setDetailJob(null);
                   onNavigate("/login");
                 }}
                 onCountChange={(cnt) =>
                   setDetailJob((prev) =>
-                    prev ? { ...prev, insights_count: cnt } : prev
+                    prev && prev.insights_count !== cnt
+                      ? { ...prev, insights_count: cnt }
+                      : prev
                   )
                 }
               />
@@ -1851,7 +1802,7 @@ export default function VerifiedJobsPage({
                   </Badge>
                 </div>
                 <p className="text-slate-600">
-                  No verified {detailJob.company_name} referrer is active yet. Join the priority waitlist to get alerted the moment an employee verifies — or invite a friend at {detailJob.company_name} (they earn ₹399/referral).
+                  No verified {detailJob.company_name} referrer is active yet. Join the priority waitlist to get alerted the moment an employee verifies — or invite a friend at {detailJob.company_name} (they earn rewards for every verified referral).
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -1892,7 +1843,7 @@ export default function VerifiedJobsPage({
 
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(
-                      `Hey! Candidates on ReferHub are waiting for referrals at ${detailJob.company_name}. Verify your work email & earn ₹399/referral: ${fullInviteUrl(
+                      `Hey! Candidates on ReferHub are waiting for referrals at ${detailJob.company_name}. Verify your work email & earn rewards per verified referral: ${fullInviteUrl(
                         detailDemand?.invite_url,
                         detailJob.company_slug
                       )}`
@@ -2036,6 +1987,7 @@ export default function VerifiedJobsPage({
         onClose={() => setProModalOpen(false)}
         onUpgraded={() => {
           setIsPro(true);
+          explicitShortlistParamRef.current = "true";
           setShortlistOnly(true);
         }}
       />

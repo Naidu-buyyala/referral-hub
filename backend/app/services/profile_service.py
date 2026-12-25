@@ -217,7 +217,9 @@ def parse_profile_fields_from_resume(text: str) -> dict[str, object]:
 
 
 def serialize_profile(profile: CandidateProfile) -> CandidateProfileOut:
-    """Convert ORM CandidateProfile to Pydantic output schema."""
+    """Convert ORM CandidateProfile to Pydantic output schema without leaking raw resume text."""
+    from app.core.security import sign_upload_url
+
     filename = Path(profile.resume_file_path).name if profile.resume_file_path else None
     pct = calculate_completion_percentage(profile)
     return CandidateProfileOut(
@@ -235,7 +237,8 @@ def serialize_profile(profile: CandidateProfile) -> CandidateProfileOut:
         github_url=profile.github_url,
         portfolio_url=profile.portfolio_url,
         resume_filename=filename,
-        resume_extracted_text=clean_resume_text(profile.resume_extracted_text) if profile.resume_extracted_text else None,
+        resume_url=sign_upload_url("resumes", filename) if filename else None,
+        resume_extracted_text=None,
         bio_pitch=profile.bio_pitch,
         completion_percentage=pct,
         meets_referral_gate=pct >= 80,

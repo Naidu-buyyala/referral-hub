@@ -2330,6 +2330,10 @@ async def trigger_bulk_ats_sync(
     limit: int | None = Query(default=None, ge=1, le=5000),
     limit_per_company: int = Query(default=250, ge=0, le=500),
     only_failed: bool = Query(default=False),
+    status_filter: Literal["all", "verified", "partial", "waf", "manual", "failed"] = Query(
+        default="all", alias="status"
+    ),
+    ats_type: str | None = Query(default=None),
 ) -> dict[str, Any]:
     """Trigger non-blocking parallel chunked bulk ATS sync and return 202 Accepted."""
     from app.services.ats_sync_service import get_bulk_sync_progress, run_bulk_ats_sync
@@ -2338,13 +2342,24 @@ async def trigger_bulk_ats_sync(
     if current.get("status") == "running":
         return {"accepted": False, "already_running": True, **current}
 
+    effective_filter = "failed" if only_failed else status_filter
+    only_ats = (ats_type.strip().lower(),) if (ats_type and ats_type.strip()) else None
+
     background_tasks.add_task(
         run_bulk_ats_sync,
         limit=limit,
         limit_per_company=limit_per_company,
+        only_ats_types=only_ats,
         only_failed=only_failed,
+        status_filter=effective_filter,
     )
-    return {"accepted": True, "status": "queued", "limit": limit, "only_failed": only_failed}
+    return {
+        "accepted": True,
+        "status": "queued",
+        "section": effective_filter,
+        "limit": limit,
+        "only_failed": only_failed,
+    }
 
 
 @router.get("/ingest/bulk-sync/status")

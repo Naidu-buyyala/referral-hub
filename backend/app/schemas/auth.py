@@ -49,6 +49,7 @@ class CandidateProfileOut(BaseModel):
     github_url: str | None = None
     portfolio_url: str | None = None
     resume_filename: str | None = None
+    resume_url: str | None = None
     resume_extracted_text: str | None = None
     bio_pitch: str | None = None
     completion_percentage: int = 0

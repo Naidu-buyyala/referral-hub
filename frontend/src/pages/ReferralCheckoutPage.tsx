@@ -74,7 +74,7 @@ export default function ReferralCheckoutPage({
   const [showPitchEditor, setShowPitchEditor] = useState(false);
 
   const [uploadingResume, setUploadingResume] = useState(false);
-  const [saveAsDefaultResume, setSaveAsDefaultResume] = useState(true);
+  const [saveAsDefaultResume, setSaveAsDefaultResume] = useState(false);
   const [uploadedResumeOverride, setUploadedResumeOverride] = useState<{
     filename: string;
     url: string;
@@ -103,7 +103,7 @@ export default function ReferralCheckoutPage({
   );
   const [attachedResumeMeta, setAttachedResumeMeta] = useState<{
     id: string;
-    template_id: "classic" | "modern" | "executive" | "market";
+    template_id: "classic" | "modern" | "market";
     tailored_score: number;
   } | null>(null);
   const [previewingTailoredPdf, setPreviewingTailoredPdf] = useState(false);
@@ -112,7 +112,6 @@ export default function ReferralCheckoutPage({
     market: "Top Market (FAANG)",
     classic: "Classic ATS",
     modern: "Modern Tech",
-    executive: "Compact Executive",
   };
 
   useEffect(() => {
@@ -127,7 +126,7 @@ export default function ReferralCheckoutPage({
         if (active && d?.id) {
           setAttachedResumeMeta({
             id: String(d.id),
-            template_id: (d.template_id || "classic") as "classic" | "modern" | "executive",
+            template_id: (["classic", "modern", "market"].includes(d.template_id) ? d.template_id : "classic") as "classic" | "modern" | "market",
             tailored_score: Number(d.tailored_score ?? 0),
           });
         }
@@ -283,16 +282,15 @@ export default function ReferralCheckoutPage({
   const profilePct = user?.candidate_profile?.completion_percentage ?? 0;
   const meetsProfileGate = Boolean(user?.candidate_profile?.meets_referral_gate);
   const walletBalance = user?.wallet_credits_inr ?? 0;
-  const profileResumeFilename = user?.candidate_profile?.resume_filename ?? null;
+  const profileResumeUrl = user?.candidate_profile?.resume_url ?? null;
   const activeResumeRelativeUrl =
-    uploadedResumeOverride?.url ??
-    (profileResumeFilename
-      ? `/uploads/resumes/${encodeURIComponent(profileResumeFilename)}`
-      : null);
+    uploadedResumeOverride?.url ?? profileResumeUrl ?? null;
   const resumePdfUrl = uploadedResumeOverride
-    ? apiUrl(`${uploadedResumeOverride.url}?t=${uploadedResumeOverride.updatedAt}`)
-    : profileResumeFilename
-      ? apiUrl(`/uploads/resumes/${encodeURIComponent(profileResumeFilename)}`)
+    ? apiUrl(
+        `${uploadedResumeOverride.url}${uploadedResumeOverride.url.includes("?") ? "&" : "?"}_r=${uploadedResumeOverride.updatedAt}`
+      )
+    : profileResumeUrl
+      ? apiUrl(profileResumeUrl)
       : null;
 
   // Fetch match preview & AI endorsement pitch quietly once authenticated & profile ready
@@ -367,10 +365,7 @@ export default function ReferralCheckoutPage({
         uploaded.profile?.resume_filename ||
         file.name;
       const newUrl =
-        uploaded.resume_url ||
-        (uploaded.profile?.resume_filename
-          ? `/uploads/resumes/${encodeURIComponent(uploaded.profile.resume_filename)}`
-          : "");
+        uploaded.resume_url || uploaded.profile?.resume_url || "";
       if (newUrl) {
         setUploadedResumeOverride({
           filename: newFilename,

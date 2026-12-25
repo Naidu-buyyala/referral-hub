@@ -166,7 +166,7 @@ export default function ReferrerEarningsPage({
               Earnings &amp; Weekly Saturday Payouts
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Verified referrals settle every Saturday via UPI (₹399 net per ₹499 referral).
+              Verified referrals settle every Saturday via UPI based on the company&apos;s payout tier.
             </p>
           </div>
         </div>

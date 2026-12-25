@@ -19,7 +19,7 @@ from app.config.companies_registry import (
 )
 from app.core.config import get_settings
 from app.core.security import get_current_user, hash_password, verify_password
-from app.db.models import Company, ReferrerInvite, ReferrerVerification, User
+from app.db.models import Company, ReferrerInvite, ReferrerVerification, User, UserNotification
 from app.db.repository import ensure_company
 from app.db.session import get_db
 from app.fetchers.orchestrator import orchestrator
@@ -415,6 +415,17 @@ async def approve_referrer_verification(
 
     verif.verification_status = "approved"
     verif.verified_at = datetime.now(timezone.utc)
+    db.add(
+        UserNotification(
+            user_id=verif.user_id,
+            title=f"Verified Referrer Approved: {verif.company.name}",
+            message=(
+                f"You are now a verified {verif.company.name} referrer. "
+                f"Open your Referrer Inbox to claim matching candidate requests."
+            ),
+            link_url="/referrer/inbox",
+        )
+    )
     notified_cnt = await notify_company_waitlist(db, verif.company)
     await db.commit()
     await db.refresh(verif)

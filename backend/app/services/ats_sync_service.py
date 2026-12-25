@@ -1638,6 +1638,7 @@ async def run_bulk_ats_sync(
     chunk_size: int = BULK_CHUNK_SIZE,
     only_ats_types: tuple[str, ...] | None = None,
     only_failed: bool = False,
+    status_filter: str = "all",
 ) -> dict[str, Any]:
     """Safely sync 2,000+ companies in parallel chunks using one shared httpx pool.
 
@@ -1698,10 +1699,37 @@ async def run_bulk_ats_sync(
                         tuple(t.strip().lower() for t in only_ats_types)
                     )
                 )
-            if only_failed:
+            if only_failed or status_filter == "failed":
                 stmt = stmt.where(
                     func.lower(func.coalesce(Company.last_sync_status, "")) == "error"
                 )
+            elif status_filter in {"verified", "partial", "waf"}:
+                from sqlalchemy import or_
+
+                active_ids_subq = (
+                    select(Job.company_id)
+                    .where(Job.is_active.is_(True))
+                    .group_by(Job.company_id)
+                )
+                msg_low = func.lower(func.coalesce(Company.last_sync_message, ""))
+                is_waf_expr = or_(
+                    func.lower(func.coalesce(Company.ats_type, "")).in_(
+                        ("playwright_workday", "scout_indexed")
+                    ),
+                    msg_low.like("%429%"),
+                    msg_low.like("%403%"),
+                    msg_low.like("%cloudflare%"),
+                    msg_low.like("%blocked by portal%"),
+                )
+                if status_filter == "verified":
+                    stmt = stmt.where(Company.id.in_(active_ids_subq))
+                elif status_filter == "waf":
+                    stmt = stmt.where(is_waf_expr)
+                elif status_filter == "partial":
+                    stmt = stmt.where(
+                        ~Company.id.in_(active_ids_subq),
+                        ~is_waf_expr,
+                    )
             if limit and limit > 0:
                 stmt = stmt.limit(limit)
             rows = (await db.execute(stmt)).all()

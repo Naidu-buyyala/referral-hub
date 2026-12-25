@@ -25,6 +25,7 @@ from app.db.models import (
     ReferralRequest,
     ReferrerVerification,
     User,
+    UserNotification,
 )
 from app.db.repository import ensure_company
 from app.db.session import get_db
@@ -168,15 +169,23 @@ def _serialize_referral(
 
     cand_snapshot: CandidateSnapshotForReferrer | None = None
     if include_candidate and req.candidate is not None:
+        from app.core.security import sign_upload_url
+
         cand_user = req.candidate
         prof = cand_user.candidate_profile
         effective_path = req.resume_file_path or (prof.resume_file_path if prof else None)
         resume_fn = Path(effective_path).name if effective_path else None
         effective_text = req.resume_extracted_text or (prof.resume_extracted_text if prof else None)
+        is_claimed_or_later = req.status in (
+            "claimed_in_progress",
+            "referral_submitted",
+            "approved",
+            "completed",
+        )
         cand_snapshot = CandidateSnapshotForReferrer(
             full_name=cand_user.full_name,
-            email=cand_user.email,
-            phone=cand_user.phone,
+            email=cand_user.email if is_claimed_or_later else None,
+            phone=cand_user.phone if is_claimed_or_later else None,
             headline=prof.headline if prof else None,
             current_company=prof.current_company if prof else None,
             total_experience_years=prof.total_experience_years if prof else 0.0,
@@ -186,16 +195,18 @@ def _serialize_referral(
             github_url=prof.github_url if prof else None,
             portfolio_url=prof.portfolio_url if prof else None,
             resume_filename=resume_fn,
-            resume_url=f"/uploads/resumes/{resume_fn}" if resume_fn else None,
+            resume_url=sign_upload_url("resumes", resume_fn) if resume_fn else None,
             resume_extracted_text=effective_text,
         )
 
     proof_summary: ReferralProofSummaryOut | None = None
     if req.proof is not None:
+        from app.core.security import sign_upload_url
+
         proof_filename = Path(req.proof.proof_screenshot_path).name
         proof_summary = ReferralProofSummaryOut(
             id=req.proof.id,
-            proof_url=f"/uploads/proofs/{proof_filename}",
+            proof_url=sign_upload_url("proofs", proof_filename),
             internal_portal_reference_id=req.proof.internal_portal_reference_id,
             referrer_notes=req.proof.referrer_notes,
             review_status=req.proof.review_status,
@@ -226,9 +237,13 @@ def _serialize_referral(
         missing_skills=list(req.missing_skills or []),
         fee_amount_inr=req.fee_amount_inr,
         referrer_payout_inr=(
-            150 if (req.fee_amount_inr or 0) >= 199
-            else 110 if (req.fee_amount_inr or 0) >= 149
-            else 70
+            (
+                150 if (req.fee_amount_inr or 0) >= 199
+                else 110 if (req.fee_amount_inr or 0) >= 149
+                else 70
+            )
+            if include_candidate
+            else None
         ),
         ats_verified=bool(getattr(req, "_ats_verified", False)),
         job_resume_id=req.job_resume_id,
@@ -267,8 +282,30 @@ async def _build_match_preview(
     profile: CandidateProfile,
     job: Job,
     company: Company,
+    *,
+    user: User | None = None,
 ) -> MatchPreviewOut:
-    match = compute_match_score(profile, job)
+    from app.db.models import JobResume
+
+    tailored_sections = None
+    if user is not None:
+        jr_sec = (
+            await db.execute(
+                select(JobResume.tailored_sections).where(
+                    JobResume.user_id == user.id,
+                    JobResume.job_id == job.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if isinstance(jr_sec, dict):
+            tailored_sections = jr_sec
+
+    match = compute_match_score(
+        profile,
+        job,
+        user=user,
+        tailored_sections=tailored_sections,
+    )
     ref_count = int(
         (
             await db.execute(
@@ -335,7 +372,7 @@ async def preview_match(
 
     job, company = row
     _ensure_not_walkin_job(job)
-    return await _build_match_preview(db, profile, job, company)
+    return await _build_match_preview(db, profile, job, company, user=current_user)
 
 
 @router.post("/generate-pitch", response_model=GeneratePitchResponse)
@@ -368,7 +405,7 @@ async def generate_referral_endorsement_pitch(
             summary_reason="Complete your profile to compute full match alignment.",
         )
     else:
-        match = compute_match_score(profile, job)
+        match = compute_match_score(profile, job, user=current_user)
 
     res = await generate_referrer_endorsement_pitch(
         candidate_name=current_user.full_name,
@@ -488,7 +525,7 @@ async def create_or_link_custom_job_preview(
             submitted_by_user_id=current_user.id,
         )
 
-    return await _build_match_preview(db, profile, job, company)
+    return await _build_match_preview(db, profile, job, company, user=current_user)
 
 
 @router.post("/generate-pitch", response_model=GeneratePitchResponse)
@@ -521,7 +558,7 @@ async def generate_referral_endorsement_pitch(
             summary_reason="Complete your profile to compute full match alignment.",
         )
     else:
-        match = compute_match_score(profile, job)
+        match = compute_match_score(profile, job, user=current_user)
 
     res = await generate_referrer_endorsement_pitch(
         candidate_name=current_user.full_name,
@@ -748,14 +785,29 @@ async def _activate_escrow_and_broadcast(
 
     await db.commit()
 
-    ref_emails = (
+    ref_rows = (
         await db.execute(
-            select(ReferrerVerification.work_email).where(
+            select(ReferrerVerification.user_id, ReferrerVerification.work_email).where(
                 ReferrerVerification.company_id == req.company_id,
                 ReferrerVerification.verification_status == "approved",
+                ReferrerVerification.user_id != req.candidate_id,
             )
         )
-    ).scalars().all()
+    ).all()
+    for ref_uid, _ref_email in ref_rows:
+        db.add(
+            UserNotification(
+                user_id=ref_uid,
+                title=f"New Referral Request: {req.company.name}",
+                message=(
+                    f"{req.match_score}% match candidate requested a referral for "
+                    f"'{req.job.title}'. Claim and submit proof within 4 hours."
+                ),
+                link_url="/referrer/inbox",
+            )
+        )
+    if ref_rows:
+        await db.commit()
     logger.warning(
         "[ReferHub Broadcast] (%s) New %d%% match referral request %s for %s (%s). Notified %d approved referrers: %s",
         payment.gateway,
@@ -763,8 +815,8 @@ async def _activate_escrow_and_broadcast(
         req.id,
         req.job.title,
         req.company.name,
-        len(ref_emails),
-        list(ref_emails),
+        len(ref_rows),
+        [r[1] for r in ref_rows],
     )
 
     refreshed = await _load_full_referral(db, req.id)
@@ -1128,6 +1180,18 @@ async def claim_referral_request(
 
     await db.commit()
     refreshed = await _load_full_referral(db, request_id)
+    db.add(
+        UserNotification(
+            user_id=refreshed.candidate_id,
+            title=f"Referrer Claimed: {refreshed.company.name}",
+            message=(
+                f"A verified {refreshed.company.name} employee claimed your request for "
+                f"'{refreshed.job.title}'. Proof is expected within 4 hours."
+            ),
+            link_url="/my-referrals",
+        )
+    )
+    await db.commit()
     return _serialize_referral(refreshed, include_candidate=True, include_referrer=True)
 
 

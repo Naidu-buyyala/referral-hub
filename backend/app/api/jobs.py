@@ -3,6 +3,7 @@ import math
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 from urllib.parse import quote_plus
 from uuid import UUID, uuid4
 
@@ -61,7 +62,6 @@ from app.services.job_description_hydrator import (
     should_attempt_hydration,
 )
 from app.services.job_ingestion_service import normalize_and_upsert_job
-from app.services.match_scorer import compute_match_score
 from app.services.profile_service import calculate_completion_percentage
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
@@ -69,7 +69,180 @@ companies_router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
 public_router = APIRouter(prefix="/api/v1/public", tags=["public"])
 walkins_router = APIRouter(prefix="/api/v1/walkins", tags=["walkins"])
 
+# Canonical India city rollup for clean, duplicate-free Filters sidebar (drops foreign/addresses/junk).
+_FACET_CITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Bengaluru", (
+        "bengaluru", "bangalore", "banglore", "benguluru", "bengaluur", "bengalaru",
+        "bengalore", "banaglore", "bgnorth", "blr", "koramangala", "indiranagar",
+        "electronic city", "whitefield", "whitefiled", "sarjapur", "jayanagar",
+        "rajajinagar", "hosur road", "itpl", "bilekahalli", "devarabisanahalli",
+        "konappana agrahara", "hbr layout", "jp nagar", "devanahalli", "doddaballapura",
+        "anekal", "prestige dynasty", "prestige tech park", "lakeside campus bagalur",
+    )),
+    ("Hyderabad", (
+        "hyderabad", "hyderbad", "hyerabad", "hyderadad", "hyderabd", "secunderabad",
+        "gachibowli", "gacchibowli", "hitec city", "hi tech city", "madhapur",
+        "kondapur", "banjara hills", "jubilee hills", "begumpet", "nanakaramguda",
+        "khajaguda", "shaikpet", "seri lingampally", "serilingampally", "rangareddy",
+        "ameerpet", "somajiguda", "himayathnagar", "khairatabad", "hayathnagar",
+        "nampally", "waverock", "puppalaguda", "patancheru", "bachupalle", "mehdipatnam",
+    )),
+    ("Navi Mumbai", ("navi mumbai", "vashi", "airoli", "kharghar", "seawoods", "rabale", "mahape")),
+    ("Thane", ("thane", "wagle estate", "bhayandar", "bhiwandi")),
+    ("Mumbai", (
+        "mumbai", "mumba", "bombay", "andheri", "bandra", "lower parel", "powai",
+        "goregaon", "malad", "ghatkopar", "ghtakopar", "vikhroli", "mulund", "chembur",
+        "borivali", "dadar", "chakala", "bhandup", "kalyan", "panvel", "vasai", "virar",
+    )),
+    ("Pune", (
+        "pune", "hinjawadi", "hinjewadi", "baner", "bavdhan", "viman nagar", "yerawada",
+        "yerwada", "chakan", "magarpatta", "pimpri", "chinchwad", "shirur", "mulashi",
+        "talegaon", "hadapsar", "westend center", "commerzone", "qubix", "panchshil",
+    )),
+    ("Chennai", (
+        "chennai", "chennnai", "sholinganallur", "guindy", "taramani", "tharamani",
+        "ambattur", "porur", "anna nagar", "thoraipakkam", "siruseri", "tambaram",
+        "perungudi", "egmore", "chromepet", "pallikarnai", "pallikarani", "pallikarani",
+        "mambalam", "saidapet", "poonamallee", "vadapalani", "royapettah", "chetpet",
+        "ambit it park", "kancheepuram", "chengalpattu", "sriperumbudur", "sipcot", "oragadam",
+    )),
+    ("Gurugram", (
+        "gurugram", "gurgaon", "gurgram", "gurguram", "manesar", "sohna",
+        "golf course road", "one horizon center", "dundahera", "dlf building", "jharsa",
+    )),
+    ("Noida", ("noida", "greater noida", "sector 62", "surajpur", "dadri")),
+    ("Delhi / NCR", (
+        "delhi", "new delhi", "new dehli", "new delihi", "neu-delhi", "ncr",
+        "dwarka", "hauz khas", "karol bagh", "nehru place", "ashok vihar",
+        "qutab institutional", "chattarpur", "chhatarpur", "faridabad", "ghaziabad", "sonipat", "sonepat",
+    )),
+    ("Kolkata", ("kolkata", "kolakta", "kolkat", "salt lake", "saltlake", "new town", "topsia", "hatisala")),
+    ("Ahmedabad", (
+        "ahmedabad", "ahmadabad", "ahemdabad", "ahmadebad", "ahnedabad",
+        "prahlad nagar", "prahalad nagar", "prahladnagar", "sarkhej", "gift city", "gift-city",
+        "sanand", "dholka", "daskroi", "bavla", "dholera",
+    )),
+    ("Kochi", ("kochi", "cochin", "ernakulam", "infopark", "aluva", "thrippunithura", "thripunithura")),
+    ("Coimbatore", ("coimbatore", "uppilipalayam", "eachanari", "sulur", "mettupalayam")),
+    ("Visakhapatnam", ("visakhapatnam", "vishakhapatnam", "vizag", "duvvada", "bheemunipatnam")),
+    ("Thiruvananthapuram", ("thiruvananthapuram", "trivandrum", "kazhakkoottam")),
+    ("Tiruchirappalli", ("tiruchirappalli", "trichy")),
+    ("Vijayawada", ("vijayawada", "vijaywada", "poranki", "edupugallu")),
+    ("Bhubaneswar", ("bhubaneswar", "bhubaneshwar", "bhubneswar", "cuttack")),
+    ("Mysuru", ("mysuru", "mysore")),
+    ("Mangaluru", ("mangaluru", "mangalore")),
+    ("Kozhikode", ("kozhikode", "calicut")),
+    ("Vadodara", ("vadodara", "baroda")),
+    ("Nashik", ("nashik", "nasik")),
+    ("Goa", ("goa", "panaji", "panjim", "bardez", "porvorim", "candolim", "vagator", "vasco da gama", "calangute", "tiswadi", "salcette")),
+    ("Mohali", ("mohali", "s.a.s.nagar", "sahibzada ajit singh nagar", "zirakpur")),
+    ("Jaipur", ("jaipur", "sanganer")),
+    ("Indore", ("indore", "pithampur", "mhow")),
+    ("Nagpur", ("nagpur",)),
+    ("Lucknow", ("lucknow", "malihabad", "bakshi ka talab")),
+    ("Chandigarh", ("chandigarh", "panchkula")),
+    ("Surat", ("surat",)),
+    ("Patna", ("patna", "phulwari", "bihta")),
+    ("Bhopal", ("bhopal", "huzur", "mandideep")),
+    ("Dehradun", ("dehradun", "rishikesh")),
+    ("Ranchi", ("ranchi",)),
+    ("Guwahati", ("guwahati", "dispur")),
+    ("Ludhiana", ("ludhiana",)),
+    ("Jalandhar", ("jalandhar",)),
+    ("Kanpur", ("kanpur",)),
+    ("Agra", ("agra",)),
+    ("Varanasi", ("varanasi",)),
+    ("Prayagraj", ("prayagraj", "allahabad")),
+    ("Gandhinagar", ("gandhinagar", "ghandinagar")),
+    ("Rajkot", ("rajkot",)),
+    ("Madurai", ("madurai",)),
+    ("Salem", ("salem",)),
+    ("Tiruppur", ("tiruppur", "tirupur")),
+    ("Tirunelveli", ("tirunelveli",)),
+    ("Tirupati", ("tirupati", "chittoor")),
+    ("Guntur", ("guntur",)),
+    ("Kakinada", ("kakinada",)),
+    ("Rajahmundry", ("rajahmundry", "rajamahendravaram")),
+    ("Warangal", ("warangal",)),
+    ("Raipur", ("raipur",)),
+    ("Bilaspur", ("bilaspur",)),
+    ("Jabalpur", ("jabalpur",)),
+    ("Gwalior", ("gwalior",)),
+    ("Udaipur", ("udaipur",)),
+    ("Jodhpur", ("jodhpur",)),
+    ("Kota", ("kota",)),
+    ("Amritsar", ("amritsar",)),
+    ("Jammu", ("jammu",)),
+    ("Srinagar", ("srinagar",)),
+    ("Puducherry", ("puducherry", "pondicherry")),
+    ("Belagavi", ("belagavi", "belgaum")),
+    ("Hubballi", ("hubballi", "hubli")),
+    ("Thrissur", ("thrissur", "trissur")),
+    ("Kottayam", ("kottayam",)),
+    ("Kollam", ("kollam",)),
+    ("Kannur", ("kannur",)),
+    ("Kolhapur", ("kolhapur",)),
+    ("Solapur", ("solapur",)),
+    ("Aurangabad", ("aurangabad", "sambhaji nagar")),
+    ("Remote", ("remote", "wfh", "work from home", "anywhere in india")),
+    ("Pan India", ("pan india", "pan-india", "panindia", "all india", "all cities", "india")),
+)
+
+# Foreign / noise guard so US/PH/PK/EU cities never appear in "India City"
+_FACET_FOREIGN_RE = re.compile(
+    r"\b(?:usa|united states|uk|london|manila|quezon|makati|taguig|pasig|mandaluyong|"
+    r"paranaque|parañaque|muntinlupa|pasay|marikina|lahore|karachi|islamabad|"
+    r"faislabad|dubai|abu dhabi|doha|qatar|riyadh|ksa|singapore|kuala lumpur|"
+    r"jakarta|vietnam|bangkok|hong kong|paris|amsterdam|bremen|liverpool|kyiv|"
+    r"new york|san francisco|houston|fort wayne|plainfield|greenfield|south bend|"
+    r"mooresville|jeffersonville|lebanon|carmel|lafayette|evansville|bloomington|"
+    r"terre haute|mishawaka|valparaiso|newburgh|noblesville|vincennes|anderson|"
+    r"hammond|gary|michigan city|elkhart|syracuse|madison|columbus|richmond|avillon)\b",
+    re.IGNORECASE,
+)
+
+
+def _canonicalize_facet_city(raw: str | None) -> str | None:
+    s = (raw or "").strip()
+    if not s or len(s) > 48:
+        return None
+    if re.search(r"[^\x00-\x7F]", s):
+        # Allow a few common diacritics only if they match known India names
+        s_ascii = s.lower().replace("ā", "a").replace("ṣ", "s")
+        if re.search(r"[^\x00-\x7F]", s_ascii):
+            return None
+        s = s_ascii
+    if _FACET_FOREIGN_RE.search(s):
+        return None
+    if re.search(r"\b(?:mall|floor|road|rd|plot|unit|suite|avenue|pkwy|parkway|highway|street|position|objective|role)\b", s, re.I):
+        return None
+    low = s.lower()
+    if low in {"na", "n/a", "tbd", "any", "none", "in", "gj", "mh", "wi", "onsite", "hybrid", "west", "asia", "apac", "global", "cssi", "hq", "l4"}:
+        return None
+    for canonical, tokens in _FACET_CITY_RULES:
+        if any(tok in low for tok in tokens):
+            return canonical
+    return None
+
+
+def _location_filter_patterns(canonical_locs: list[str]) -> list[str]:
+    """Expand canonical sidebar city picks into ILIKE substring patterns covering DB aliases/typos."""
+    rule_map = {name: tokens for name, tokens in _FACET_CITY_RULES}
+    pats: list[str] = []
+    for loc in canonical_locs:
+        toks = rule_map.get(loc)
+        if toks:
+            for t in toks[:8]:
+                pats.append(f"%{t}%")
+        else:
+            pats.append(f"%{loc}%")
+    return pats
+
+
 _STATS_CACHE: dict[str, object] = {"expires_at": 0.0, "payload": None}
+_SHORTLIST_CACHE: dict[tuple[object, ...], tuple[float, list[tuple[UUID, int]]]] = {}
+_SHORTLIST_CACHE_TTL_SEC = 120.0
+_SHORTLIST_CACHE_MAX = 128
 
 
 def _row_to_job_card(
@@ -125,6 +298,7 @@ async def list_companies(
     limit: int = Query(default=50, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
     has_active_jobs: bool = Query(default=False),
+    include_domains: bool = Query(default=False, description="Include allowed corporate email domains"),
     db: AsyncSession = Depends(get_db),
 ) -> list[CompanyPublicOut]:
     """Return active companies dynamically with server-side search and pagination."""
@@ -174,7 +348,11 @@ async def list_companies(
             logo_url=comp.logo_url or (COMPANIES_BY_SLUG[comp.slug].logo_url if comp.slug in COMPANIES_BY_SLUG else None),
             brand_color=COMPANIES_BY_SLUG[comp.slug].brand_color if comp.slug in COMPANIES_BY_SLUG else "#4F46E5",
             career_portal_url=comp.career_portal_url or (COMPANIES_BY_SLUG[comp.slug].career_portal_url if comp.slug in COMPANIES_BY_SLUG else ""),
-            allowed_email_domains=list(COMPANIES_BY_SLUG[comp.slug].allowed_email_domains) if comp.slug in COMPANIES_BY_SLUG else [],
+            allowed_email_domains=(
+                list(COMPANIES_BY_SLUG[comp.slug].allowed_email_domains)
+                if include_domains and comp.slug in COMPANIES_BY_SLUG
+                else []
+            ),
             verified_referrers_count=int(ref_cnt or 0),
         )
         for comp, ref_cnt in rows
@@ -196,7 +374,7 @@ def _build_invite_urls(company: Company, user_id: UUID) -> tuple[str, str]:
     invite_path = f"/join-referrer?company={company.slug}&ref={user_id}"
     wa_msg = (
         f"Hey! Candidates on ReferHub are waiting for verified referrals at {company.name}. "
-        f"Verify your corporate email in 30s and earn ₹399 per referral: {invite_path}"
+        f"Verify your corporate email in 30s and earn rewards per verified referral: {invite_path}"
     )
     wa_url = f"https://wa.me/?text={quote_plus(wa_msg)}"
     return invite_path, wa_url
@@ -401,7 +579,11 @@ async def get_public_stats(db: AsyncSession = Depends(get_db)) -> dict:
     return payload
 
 
-@router.get("", response_model=PaginatedJobsResponse)
+@router.get(
+    "",
+    response_model=PaginatedJobsResponse,
+    response_model_exclude={"items": {"__all__": {"first_seen_at", "last_seen_at", "review_status", "is_active"}}},
+)
 async def list_jobs(
     q: str | None = Query(default=None, description="Keyword search across title, company, and skills"),
     companies: list[str] | None = Query(default=None),
@@ -411,7 +593,7 @@ async def list_jobs(
     exp_min: int | None = Query(default=None, ge=0, le=50),
     exp_max: int | None = Query(default=None, ge=0, le=50),
     skills: list[str] | None = Query(default=None),
-    posted_within_days: int = Query(default=30, ge=0, le=365),
+    posted_within_days: int = Query(default=15, ge=0, le=365),
     shortlist_only: bool = Query(default=False),
     walkin_only: bool = Query(default=False),
     walkin_city: str | None = Query(default=None),
@@ -455,8 +637,9 @@ async def list_jobs(
     else:
         filters.append(Job.is_walkin.is_(False))
 
-    if not walkin_only and posted_within_days > 0:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=posted_within_days)
+    if not walkin_only:
+        effective_days = 15 if posted_within_days <= 0 else min(posted_within_days, 15)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=effective_days)
         filters.append(
             or_(
                 Job.posted_at >= cutoff,
@@ -502,7 +685,14 @@ async def list_jobs(
     if locations:
         clean_locs = [loc.strip() for loc in locations if loc.strip()]
         if clean_locs:
-            filters.append(Job.locations.overlap(clean_locs))
+            loc_pats = _location_filter_patterns(clean_locs)
+            loc_text_expr = func.lower(cast(Job.locations, Text))
+            filters.append(
+                or_(
+                    Job.locations.overlap(clean_locs),
+                    *[loc_text_expr.like(p.lower()) for p in loc_pats],
+                )
+            )
 
     if workplace_types:
         clean_wp = [w.strip() for w in workplace_types if w.strip()]
@@ -596,83 +786,235 @@ async def list_jobs(
     matched_scores: dict[UUID, int] = {}
 
     if shortlist_only:
-        cand_exp = float(shortlist_profile.total_experience_years or 0.0) if shortlist_profile else 0.0
-        cand_role = (
-            classify_normalized_role(
-                (shortlist_profile.headline or ""),
-                list(shortlist_profile.skills or []),
-            )
-            if shortlist_profile
-            else "Other"
+        from app.db.models import JobResume
+        from app.services.ats_scorer import (
+            _detect_candidate_role_family,
+            compute_ats_score,
+            prepare_candidate_context,
         )
-        exp_lo = max(0, int(math.floor(cand_exp - 1.0))) if cand_exp > 0 else None
-        exp_hi = int(math.ceil(cand_exp + 1.0)) if cand_exp > 0 else None
+        from app.services.match_scorer import build_structured_resume_for_profile
 
-        sql_shortlist_filters = [where_clause]
-        if cand_role != "Other" or (exp_lo is not None and exp_hi is not None):
-            match_clauses = []
-            if cand_role != "Other":
-                match_clauses.append(Job.normalized_role == cand_role)
-            if exp_lo is not None and exp_hi is not None:
-                match_clauses.append(
-                    and_(
-                        Job.experience_min_years.is_not(None),
-                        Job.experience_min_years <= exp_hi,
-                        or_(
-                            Job.experience_max_years.is_(None),
-                            Job.experience_max_years >= exp_lo,
-                        ),
+        # Preload saved tailored JobResumes so card % === Resume Tailor % === Checkout % identically.
+        tailored_by_job_id: dict[UUID, dict[str, Any]] = {}
+        if current_user is not None:
+            jr_rows = (
+                await db.execute(
+                    select(JobResume.job_id, JobResume.tailored_sections).where(
+                        JobResume.user_id == current_user.id
                     )
                 )
-            sql_shortlist_filters.append(or_(*match_clauses))
+            ).all()
+            for j_id, t_sec in jr_rows:
+                if isinstance(t_sec, dict):
+                    tailored_by_job_id[j_id] = t_sec
 
-        candidate_stmt = (
-            select(Job, Company)
-            .join(Company, Job.company_id == Company.id)
-            .where(*sql_shortlist_filters)
-            .order_by(*order_clauses)
-            .limit(300)
+        resume_text_raw = (shortlist_profile.resume_extracted_text or "") if shortlist_profile else ""
+        tailored_sig = hashlib.md5(
+            "|".join(sorted(f"{k}:{len(str(v))}" for k, v in tailored_by_job_id.items())).encode("utf-8")
+        ).hexdigest()
+        shortlist_cache_key = (
+            str(current_user.id) if current_user else "",
+            hashlib.md5(resume_text_raw.encode("utf-8")).hexdigest(),
+            float(shortlist_profile.total_experience_years or 0.0) if shortlist_profile else 0.0,
+            (shortlist_profile.headline or "") if shortlist_profile else "",
+            tailored_sig,
+            min(15, posted_within_days) if posted_within_days > 0 else 15,
+            (q or "").strip().lower(),
+            tuple(sorted(c.strip().lower() for c in (companies or []) if c.strip())),
+            tuple(sorted(r.strip() for r in (roles or []) if r.strip())),
+            tuple(sorted(l.strip() for l in (locations or []) if l.strip())),
+            tuple(sorted(w.strip() for w in (workplace_types or []) if w.strip())),
+            exp_min,
+            exp_max,
+            tuple(sorted(s.strip().lower() for s in (skills or []) if s.strip())),
+            sort_by,
         )
-        all_rows = (await db.execute(candidate_stmt)).all()
-        ranked_rows: list[tuple[Job, Company, int, int]] = []
-        for job, company in all_rows:
-            exp_match = False
-            if exp_lo is not None and exp_hi is not None and job.experience_min_years is not None:
-                j_min = job.experience_min_years
-                j_max = job.experience_max_years
-                if j_min <= exp_hi and (j_max is None or j_max >= exp_lo):
-                    exp_match = True
-            role_match = cand_role != "Other" and job.normalized_role == cand_role
 
-            if exp_lo is not None or cand_role != "Other":
-                if exp_match and role_match:
-                    tier = 3
-                elif exp_match:
-                    tier = 2
-                elif role_match and job.experience_min_years is None:
-                    tier = 1
-                else:
-                    continue
+        now_mono = time.monotonic()
+        cached_entry = _SHORTLIST_CACHE.get(shortlist_cache_key)
+        if cached_entry is not None and cached_entry[0] > now_mono:
+            ranked_ids_scores = cached_entry[1]
+            total = len(ranked_ids_scores)
+            total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+            page_slice = ranked_ids_scores[offset : offset + page_size]
+            page_ids = [jid for jid, _sc in page_slice]
+            for jid, sc in page_slice:
+                matched_scores[jid] = sc
+            if page_ids:
+                fetched_map = {
+                    j.id: (j, c)
+                    for j, c in (
+                        await db.execute(
+                            select(Job, Company)
+                            .join(Company, Job.company_id == Company.id)
+                            .where(Job.id.in_(page_ids))
+                        )
+                    ).all()
+                }
+                rows = [fetched_map[jid] for jid in page_ids if jid in fetched_map]
             else:
-                tier = 1
+                rows = []
+        else:
+            cand_exp = float(shortlist_profile.total_experience_years or 0.0) if shortlist_profile else 0.0
+            exp_lo = max(0, int(math.floor(cand_exp - 1.5))) if cand_exp > 0 else None
+            exp_hi = int(math.ceil(cand_exp + 2.0)) if cand_exp > 0 else None
 
-            score = compute_match_score(shortlist_profile, job).match_score if shortlist_profile else 0
-            matched_scores[job.id] = score
-            ranked_rows.append((job, company, tier, score))
-
-        if sort_by == "newest":
-            ranked_rows.sort(
-                key=lambda item: (
-                    item[2],
-                    item[3],
-                    item[0].posted_at or item[0].last_seen_at,
-                ),
-                reverse=True,
+            # Parse the candidate's ACTUAL uploaded resume once (ignores stale profile.skills).
+            structured_resume = (
+                build_structured_resume_for_profile(shortlist_profile, user=current_user)
+                if shortlist_profile
+                else {}
+            )
+            cand_ctx = (
+                prepare_candidate_context(structured_resume, profile=shortlist_profile)
+                if shortlist_profile
+                else None
+            )
+            cand_family = (
+                cand_ctx["cand_family"]
+                if cand_ctx is not None
+                else (
+                    _detect_candidate_role_family(structured_resume, shortlist_profile.headline or "")
+                    if shortlist_profile
+                    else "other"
+                )
             )
 
-        total = len(ranked_rows)
-        total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
-        rows = [(job, company) for job, company, _tier, _score in ranked_rows[offset : offset + page_size]]
+            # Map ATS role family -> primary normalized_role buckets (exclude noisy "Other" from crowding out LIMIT).
+            _FAMILY_TO_NORM_ROLES: dict[str, tuple[str, ...]] = {
+                "backend": ("Backend", "Full Stack"),
+                "fullstack": ("Full Stack", "Backend", "Frontend"),
+                "frontend": ("Frontend", "Full Stack"),
+                "mobile": ("Mobile",),
+                "data": ("Data Engineering & Analytics", "AI / ML"),
+                "devops": ("DevOps & Cloud", "Security"),
+                "qa": ("QA / SDET",),
+                "security": ("Security", "DevOps & Cloud"),
+                "product": ("Product & Design",),
+                "support": ("Other", "Backend", "DevOps & Cloud"),
+            }
+            primary_roles = _FAMILY_TO_NORM_ROLES.get(cand_family)
+
+            # Also rescue jobs whose title explicitly names the candidate's primary resume skill
+            # (handles portal misclassifications like a "Java Developer" tagged "DevOps & Cloud" or "Other").
+            cand_resume_skill_items: list[str] = []
+            for grp in (structured_resume.get("skills") or []):
+                if isinstance(grp, dict):
+                    cand_resume_skill_items.extend(str(x).strip() for x in (grp.get("items") or []) if str(x).strip())
+            primary_title_hints = [
+                s for s in cand_resume_skill_items
+                if s.lower() in {
+                    "java", "spring boot", "python", "django", "fastapi", "golang", "go",
+                    "rust", "node.js", "react", "angular", "vue", "flutter", "android",
+                    "ios", "swift", "kotlin", "c++", "c#", ".net", "salesforce", "sap",
+                    "servicenow", "pyspark", "databricks", "snowflake", "selenium", "playwright",
+                }
+            ][:3]
+
+            sql_shortlist_filters = [where_clause]
+            # Never suggest 10+ / 8+ yr senior jobs to a 2–3 yr candidate in Resume Shortlist!
+            if cand_exp > 0:
+                sql_shortlist_filters.append(
+                    or_(
+                        Job.experience_min_years.is_(None),
+                        Job.experience_min_years <= int(math.ceil(cand_exp + 2.5)),
+                    )
+                )
+            pool_match_clauses = []
+            hint_clauses = [Job.title.ilike(f"%{hint}%") for hint in primary_title_hints]
+            if primary_roles:
+                pool_match_clauses.append(Job.normalized_role.in_(primary_roles))
+            pool_match_clauses.extend(hint_clauses)
+            if pool_match_clauses:
+                sql_shortlist_filters.append(or_(*pool_match_clauses))
+
+            # Prioritize explicit primary-skill title hits first (e.g. "Java" / "Spring Boot") inside LIMIT 1000
+            shortlist_order = order_clauses
+            if hint_clauses:
+                shortlist_order = (
+                    case((or_(*hint_clauses), 0), else_=1).asc(),
+                    *order_clauses,
+                )
+
+            candidate_stmt = (
+                select(Job, Company)
+                .join(Company, Job.company_id == Company.id)
+                .where(*sql_shortlist_filters)
+                .order_by(*shortlist_order)
+                .limit(1000)
+            )
+            all_rows = (await db.execute(candidate_stmt)).all()
+            ranked_rows: list[tuple[Job, Company, int, int]] = []
+            fallback_rows: list[tuple[Job, Company, int, int]] = []
+            for job, company in all_rows:
+                if not shortlist_profile:
+                    score = 0
+                    res = None
+                else:
+                    custom_tailored = tailored_by_job_id.get(job.id)
+                    if custom_tailored is not None:
+                        res = compute_ats_score(custom_tailored, job, profile=shortlist_profile)
+                    else:
+                        res = compute_ats_score(
+                            structured_resume,
+                            job,
+                            profile=shortlist_profile,
+                            candidate_ctx=cand_ctx,
+                        )
+                    score = int(res["overall_score"])
+
+                exp_match = False
+                if exp_lo is not None and exp_hi is not None and job.experience_min_years is not None:
+                    j_min = job.experience_min_years
+                    j_max = job.experience_max_years
+                    if j_min <= exp_hi and (j_max is None or j_max >= exp_lo):
+                        exp_match = True
+
+                is_bad_mismatch = bool(
+                    res and (
+                        res.get("is_role_mismatch")
+                        or res.get("is_track_mismatch")
+                        or res.get("is_stack_mismatch")
+                        or res.get("is_exp_mismatch")
+                    )
+                )
+                if is_bad_mismatch:
+                    continue
+
+                if res is not None and score >= 45:
+                    tier = 2 if exp_match else 1
+                    matched_scores[job.id] = score
+                    ranked_rows.append((job, company, tier, score))
+                elif res is not None and score >= 35:
+                    fallback_rows.append((job, company, 1 if exp_match else 0, score))
+
+            if not ranked_rows and fallback_rows:
+                for j, c, _t, sc in fallback_rows:
+                    matched_scores[j.id] = sc
+                ranked_rows = fallback_rows
+
+            if sort_by == "newest":
+                ranked_rows.sort(
+                    key=lambda item: (
+                        item[3],  # highest unified ATS score first
+                        item[2],  # tie-break: experience fits target band
+                        item[0].posted_at or item[0].last_seen_at,
+                    ),
+                    reverse=True,
+                )
+
+            ranked_ids_scores = [(j.id, sc) for j, _c, _t, sc in ranked_rows]
+            if len(_SHORTLIST_CACHE) >= _SHORTLIST_CACHE_MAX:
+                oldest_key = min(_SHORTLIST_CACHE, key=lambda k: _SHORTLIST_CACHE[k][0])
+                _SHORTLIST_CACHE.pop(oldest_key, None)
+            _SHORTLIST_CACHE[shortlist_cache_key] = (
+                now_mono + _SHORTLIST_CACHE_TTL_SEC,
+                ranked_ids_scores,
+            )
+
+            total = len(ranked_rows)
+            total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+            rows = [(job, company) for job, company, _tier, _score in ranked_rows[offset : offset + page_size]]
     else:
         count_stmt = select(func.count(Job.id)).select_from(Job).join(Company).where(where_clause)
         total = int((await db.execute(count_stmt)).scalar_one() or 0)
@@ -726,7 +1068,7 @@ async def list_jobs(
 
 @router.get("/facets", response_model=JobsFacetsResponse)
 async def get_job_facets(
-    posted_within_days: int = Query(default=30, ge=0, le=365),
+    posted_within_days: int = Query(default=15, ge=0, le=365),
     db: AsyncSession = Depends(get_db),
 ) -> JobsFacetsResponse:
     """Return live aggregated counts from PostgreSQL for sidebar filter checkboxes."""
@@ -736,14 +1078,14 @@ async def get_job_facets(
         Job.source_type == "synced_portal",
         Job.is_walkin.is_(False),
     ]
-    if posted_within_days > 0:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=posted_within_days)
-        fresh_filters.append(
-            or_(
-                Job.posted_at >= cutoff,
-                and_(Job.posted_at.is_(None), Job.last_seen_at >= cutoff),
-            )
+    effective_days = 15 if posted_within_days <= 0 else min(posted_within_days, 15)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=effective_days)
+    fresh_filters.append(
+        or_(
+            Job.posted_at >= cutoff,
+            and_(Job.posted_at.is_(None), Job.last_seen_at >= cutoff),
         )
+    )
     fresh_clause = and_(*fresh_filters)
 
     company_rows = (
@@ -834,6 +1176,16 @@ async def get_job_facets(
         or 0
     )
 
+    canonical_city_counts: dict[str, int] = {}
+    for raw_city, cnt in location_rows:
+        canon = _canonicalize_facet_city(str(raw_city or ""))
+        if canon:
+            canonical_city_counts[canon] = canonical_city_counts.get(canon, 0) + int(cnt)
+    sorted_canonical_cities = sorted(
+        canonical_city_counts.items(),
+        key=lambda kv: (-kv[1], kv[0]),
+    )[:40]
+
     return JobsFacetsResponse(
         companies=[
             CompanyFacetItem(
@@ -850,8 +1202,8 @@ async def get_job_facets(
             for role, cnt in role_rows
         ],
         locations=[
-            LocationFacetItem(city=city, count=int(cnt))
-            for city, cnt in location_rows
+            LocationFacetItem(city=city, count=cnt)
+            for city, cnt in sorted_canonical_cities
         ],
         workplace_types=[
             WorkplaceFacetItem(type=wp_type, count=int(cnt))
@@ -1219,7 +1571,11 @@ async def hydrate_job_description_endpoint(
     )
 
 
-@router.get("/{job_id}", response_model=JobDetailOut)
+@router.get(
+    "/{job_id}",
+    response_model=JobDetailOut,
+    response_model_exclude={"first_seen_at", "last_seen_at", "review_status", "is_active"},
+)
 async def get_job_detail(
     job_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -1420,7 +1776,11 @@ async def submit_community_walkin(
     )
 
 
-@walkins_router.get("", response_model=PaginatedJobsResponse)
+@walkins_router.get(
+    "",
+    response_model=PaginatedJobsResponse,
+    response_model_exclude={"items": {"__all__": {"first_seen_at", "last_seen_at", "review_status", "is_active"}}},
+)
 async def list_public_walkins(
     q: str | None = Query(default=None, description="Search walk-ins by company, title, venue, or skills"),
     city: str | None = Query(default=None, description="Filter by Indian city or NCR"),
@@ -1551,7 +1911,11 @@ async def list_public_walkins(
     )
 
 
-@walkins_router.get("/{job_id}", response_model=JobDetailOut)
+@walkins_router.get(
+    "/{job_id}",
+    response_model=JobDetailOut,
+    response_model_exclude={"first_seen_at", "last_seen_at", "review_status", "is_active"},
+)
 async def get_public_walkin_detail(
     job_id: UUID,
     current_user: User | None = Depends(get_optional_current_user),

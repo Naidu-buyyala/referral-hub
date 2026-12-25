@@ -151,3 +151,22 @@ async def mark_notification_read(
     notif.is_read = True
     await db.commit()
     return {"ok": True}
+
+
+@notifications_router.post("/read-all")
+async def mark_all_notifications_read(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    from sqlalchemy import update
+
+    await db.execute(
+        update(UserNotification)
+        .where(
+            UserNotification.user_id == current_user.id,
+            UserNotification.is_read.is_(False),
+        )
+        .values(is_read=True)
+    )
+    await db.commit()
+    return {"ok": True}

@@ -76,7 +76,7 @@ export default function ReferrerVerifyPage({
     let active = true;
     const timer = window.setTimeout(() => {
       const q = companySearch.trim();
-      const qs = new URLSearchParams({ limit: "50" });
+      const qs = new URLSearchParams({ limit: "50", include_domains: "true" });
       if (q) qs.set("search", q);
       fetch(apiUrl(`/api/v1/companies?${qs.toString()}`))
         .then((res) => (res.ok ? res.json() : null))
@@ -139,7 +139,7 @@ export default function ReferrerVerifyPage({
       <div className="mx-auto max-w-xl px-4 py-16">
         <EmptyState
           title="Sign in to Verify as a Corporate Referrer"
-          description="Verify your official work email via 6-digit OTP to unlock Referrer Studio and earn ₹399 per verified referral."
+          description="Verify your official work email via 6-digit OTP to unlock Referrer Studio and earn rewards per verified referral."
           icon={<ShieldCheck className="h-8 w-8" />}
           action={
             <button
@@ -239,7 +239,7 @@ export default function ReferrerVerifyPage({
         setCompanySlug(typed.verification.company_slug);
       }
       // Reload supported companies in case a new company was onboarded via "Other"
-      fetch(apiUrl("/api/v1/companies"))
+      fetch(apiUrl("/api/v1/companies?include_domains=true"))
         .then((r) => (r.ok ? r.json() : null))
         .then((list: SupportedCompanyOut[] | null) => {
           if (Array.isArray(list) && list.length > 0) setCompanies(list);
@@ -352,7 +352,7 @@ export default function ReferrerVerifyPage({
 
       {!verification && (
         <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs text-indigo-950">
-          <strong>Unlock Referrals — Verify as a Referrer:</strong> Register your company below (if your company isn&apos;t listed, choose <strong>Other</strong> and type its name) and verify with your official corporate email. Once approved, you&apos;ll unlock Referrer Studio, receive referral notifications, and earn ₹399 per fulfilled referral.
+          <strong>Unlock Referrals — Verify as a Referrer:</strong> Register your company below (if your company isn&apos;t listed, choose <strong>Other</strong> and type its name) and verify with your official corporate email. Once approved, you&apos;ll unlock Referrer Studio, receive referral notifications, and earn rewards per fulfilled referral.
         </div>
       )}
 

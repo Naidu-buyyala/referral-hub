@@ -2,20 +2,19 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Circle,
+  ExternalLink,
   FileText,
   Loader2,
   Plus,
   Save,
   Smartphone,
   Sparkles,
-  Trash2,
   UploadCloud,
   Wallet,
   X,
 } from "lucide-react";
+import { apiUrl } from "../services/apiBase";
 import {
   AndroidLogo,
   AppleLogo,
@@ -24,7 +23,6 @@ import {
   EmptyState,
   MatchScoreRing,
   MobileAppDownloadModal,
-  Modal,
   SkeletonCard,
   useMobileAppDownload,
   useToast,
@@ -46,9 +44,8 @@ interface ProfilePageProps {
 export default function ProfilePage({
   onNavigateToLogin,
   onNavigateToJobs,
-  onAccountDeleted,
 }: ProfilePageProps) {
-  const { user, loading: authLoading, authFetch, refreshUser, logout } = useAuth();
+  const { user, loading: authLoading, authFetch, refreshUser } = useAuth();
   const { pushToast } = useToast();
   const appDl = useMobileAppDownload();
 
@@ -71,11 +68,7 @@ export default function ProfilePage({
   const [uploadingResume, setUploadingResume] = useState(false);
   const [autoFilling, setAutoFilling] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [showResumeText, setShowResumeText] = useState(false);
   const [detectedSkillsBanner, setDetectedSkillsBanner] = useState<string[]>([]);
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  const [deletingAccount, setDeletingAccount] = useState(false);
 
   function hydrateForm(p: CandidateProfileOut) {
     setProfile(p);
@@ -753,35 +746,22 @@ export default function ProfilePage({
                         ? "Auto-filling..."
                         : "Auto-fill Complete Profile"}
                     </button>
-                    <Badge variant="emerald">Parsed &amp; Indexed</Badge>
                   </div>
                 </div>
 
-                {profile.resume_extracted_text && (
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowResumeText((v) => !v)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  {profile.resume_url && (
+                    <a
+                      href={apiUrl(profile.resume_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs transition hover:border-indigo-300 hover:text-indigo-700"
                     >
-                      {showResumeText ? (
-                        <>
-                          Hide Extracted Text <ChevronUp className="h-3.5 w-3.5" />
-                        </>
-                      ) : (
-                        <>
-                          Preview Extracted Text <ChevronDown className="h-3.5 w-3.5" />
-                        </>
-                      )}
-                    </button>
-
-                    {showResumeText && (
-                      <pre className="mt-2.5 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 font-mono text-xs whitespace-pre-wrap text-slate-700">
-                        {profile.resume_extracted_text}
-                      </pre>
-                    )}
-                  </div>
-                )}
+                      <ExternalLink className="h-3.5 w-3.5 text-indigo-600" />
+                      View Resume
+                    </a>
+                  )}
+                </div>
               </div>
             )}
 
@@ -839,114 +819,8 @@ export default function ProfilePage({
             </Card>
           )}
 
-          {/* Danger Zone — App Store & Play Store Account Deletion */}
-          <Card padding="lg" className="border-rose-200 bg-rose-50/40">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="font-heading text-base font-bold text-rose-950">
-                  Danger Zone — Delete Account
-                </h2>
-                <p className="mt-0.5 text-xs text-rose-800/80">
-                  Permanently purge your personal data, resume, corporate verification,
-                  and revoke all active sessions. Blocked only while an escrow referral
-                  is currently in flight.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteConfirmText("");
-                  setDeleteModalOpen(true);
-                }}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-600 hover:text-white"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete Account
-              </button>
-            </div>
-          </Card>
         </div>
       </div>
-
-      <Modal
-        open={deleteModalOpen}
-        onClose={() => !deletingAccount && setDeleteModalOpen(false)}
-        maxWidthClass="max-w-md"
-        title="Permanently Delete ReferHub Account"
-        subtitle="This action cannot be undone"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-slate-600">
-            All personal details (name, email, phone, resume file, skills, and UPI/work
-            verification data) will be erased immediately.
-          </p>
-          <div>
-            <label className="block text-xs font-bold tracking-wider text-slate-600 uppercase">
-              Type <span className="font-mono text-rose-700">DELETE</span> to confirm
-            </label>
-            <input
-              type="text"
-              value={deleteConfirmText}
-              onChange={(e) => setDeleteConfirmText(e.target.value)}
-              placeholder="DELETE"
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-rose-500 focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              disabled={deletingAccount}
-              onClick={() => setDeleteModalOpen(false)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={deleteConfirmText.trim() !== "DELETE" || deletingAccount}
-              onClick={async () => {
-                setDeletingAccount(true);
-                try {
-                  const res = await authFetch("/api/v1/users/me", {
-                    method: "DELETE",
-                  });
-                  const data = await res.json().catch(() => ({}));
-                  if (!res.ok) {
-                    throw new Error(data?.detail || "Could not delete account");
-                  }
-                  setDeleteModalOpen(false);
-                  logout();
-                  pushToast({
-                    type: "info",
-                    title: "Account Deleted",
-                    description:
-                      data?.message || "Your account and personal data were purged.",
-                  });
-                  onAccountDeleted?.();
-                } catch (err) {
-                  pushToast({
-                    type: "error",
-                    title: "Deletion Blocked",
-                    description:
-                      err instanceof Error ? err.message : "Could not delete account",
-                  });
-                } finally {
-                  setDeletingAccount(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-700 disabled:opacity-50"
-            >
-              {deletingAccount ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              Permanently Delete
-            </button>
-          </div>
-        </div>
-      </Modal>
 
       <MobileAppDownloadModal
         open={appDl.modalOpen}

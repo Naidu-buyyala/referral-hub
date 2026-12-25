@@ -22,8 +22,72 @@ export function formatWalkinDateLabel(isoDate?: string | null): string {
   });
 }
 
-export function downloadDriveIcs(job: JobCardOut) {
+function _nextDayCompact(dateCompact: string): string {
+  const y = Number(dateCompact.slice(0, 4));
+  const m = Number(dateCompact.slice(4, 6)) - 1;
+  const d = Number(dateCompact.slice(6, 8));
+  const dt = new Date(Date.UTC(y, m, d + 1));
+  return `${dt.getUTCFullYear()}${String(dt.getUTCMonth() + 1).padStart(2, "0")}${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+function _parseTimeTo24h(raw: string): [number, number] | null {
+  const m = raw.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (!m) return null;
+  let hh = Number(m[1]);
+  const mm = Number(m[2] || "0");
+  const mer = m[3].toUpperCase();
+  if (mer === "PM" && hh < 12) hh += 12;
+  if (mer === "AM" && hh === 12) hh = 0;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return [hh, mm];
+}
+
+function _buildCalendarDatesParam(job: JobCardOut): { start: string; end: string; isAllDay: boolean } {
   const datePart = (job.walkin_date || new Date().toISOString().slice(0, 10)).replace(/-/g, "");
+  const slot = (job.walkin_time_slot || "").replace(/\bIST\b/gi, "").trim();
+  const rangeMatch = slot.match(/(\d{1,2}(?::\d{2})?\s*(?:AM|PM))\s*(?:-|–|—|to)\s*(\d{1,2}(?::\d{2})?\s*(?:AM|PM))/i);
+  if (rangeMatch) {
+    const t1 = _parseTimeTo24h(rangeMatch[1]);
+    const t2 = _parseTimeTo24h(rangeMatch[2]);
+    if (t1 && t2) {
+      const fmt = (hh: number, mm: number) =>
+        `${datePart}T${String(hh).padStart(2, "0")}${String(mm).padStart(2, "0")}00`;
+      const start = fmt(t1[0], t1[1]);
+      const end = fmt(t2[0], t2[1]);
+      if (end > start) return { start, end, isAllDay: false };
+    }
+  }
+  return { start: datePart, end: _nextDayCompact(datePart), isAllDay: true };
+}
+
+export function buildGoogleCalendarUrl(job: JobCardOut): string {
+  const { start, end } = _buildCalendarDatesParam(job);
+  const title = `${job.company_name} Walk-in Interview: ${job.title}`;
+  const location = [job.walkin_venue, job.walkin_city, "India"].filter(Boolean).join(", ");
+  const docs = (job.walkin_documents_required || []).join("; ");
+  const details = [
+    `Role: ${job.title}`,
+    job.walkin_time_slot ? `Reporting Window: ${job.walkin_time_slot}` : "",
+    job.walkin_poc_details ? `POC / Reference: ${job.walkin_poc_details}` : "",
+    docs ? `Documents Required: ${docs}` : "",
+    job.apply_url ? `Details: ${job.apply_url}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: title,
+    dates: `${start}/${end}`,
+    location,
+    details,
+    ctz: "Asia/Kolkata",
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+export function downloadDriveIcs(job: JobCardOut) {
+  const { start, end, isAllDay } = _buildCalendarDatesParam(job);
   const uid = `${job.id}@referhub.in`;
   const summary = `${job.company_name} Walk-in Interview: ${job.title}`.replace(/[\r\n]/g, " ");
   const location = (job.walkin_venue || job.walkin_city || "India").replace(/[\r\n]/g, ", ");
@@ -44,8 +108,8 @@ export function downloadDriveIcs(job: JobCardOut) {
     "PRODID:-//ReferHub//Walk-in Drive Pass//EN",
     "BEGIN:VEVENT",
     `UID:${uid}`,
-    `DTSTART;VALUE=DATE:${datePart}`,
-    `DTEND;VALUE=DATE:${datePart}`,
+    isAllDay ? `DTSTART;VALUE=DATE:${start}` : `DTSTART;TZID=Asia/Kolkata:${start}`,
+    isAllDay ? `DTEND;VALUE=DATE:${end}` : `DTEND;TZID=Asia/Kolkata:${end}`,
     `SUMMARY:${summary}`,
     `LOCATION:${location}`,
     `DESCRIPTION:${description}`,
@@ -117,13 +181,23 @@ export default function WalkinDrivePass({
               <span className="font-mono tabular-nums">{job.attendee_count ?? 0}</span>)
             </button>
           )}
+          <a
+            href={buildGoogleCalendarUrl(job)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-100"
+          >
+            <CalendarPlus className="h-3.5 w-3.5" />
+            Add to Google Calendar
+            <ExternalLink className="h-3 w-3 opacity-70" />
+          </a>
           <button
             type="button"
             onClick={() => downloadDriveIcs(job)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
           >
             <CalendarPlus className="h-3.5 w-3.5" />
-            Add to Calendar (.ics)
+            .ics
           </button>
         </div>
       </div>
