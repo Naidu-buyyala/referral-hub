@@ -159,6 +159,14 @@ def detect_ats_from_url(
         elif "amazon.jobs" in host:
             detected_type = "amazon"
             detected_slug = "amazon"
+        elif "oraclecloud.com" in host and "/sites/" in parsed.path:
+            detected_type = "oracle_hcm"
+            try:
+                site_seg = parsed.path.split("/sites/", 1)[1].split("/", 1)[0].strip()
+            except Exception:
+                site_seg = "CX_1"
+            if host and site_seg:
+                detected_slug = f"{host}|{site_seg}"
 
     final_type = override_type or detected_type
     final_slug = override_slug or detected_slug
@@ -971,6 +979,241 @@ async def _fetch_zwayam_jobs(
     )
 
 
+async def _fetch_oracle_hcm_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+    *,
+    limit: int = 250,
+) -> AdapterFetchOutcome:
+    """Fetch India jobs via Oracle Cloud HCM public CandidateExperience REST API."""
+    from app.fetchers.utils import normalize_workplace_type
+    from app.services.job_description_hydrator import clean_html_preserving_formatting
+
+    if "|" in ats_slug:
+        host, site = [p.strip() for p in ats_slug.split("|", 1)]
+    else:
+        parsed = urlparse(company.career_portal_url or "")
+        host = (parsed.netloc or "").strip().lower()
+        path = parsed.path or ""
+        site = path.split("/sites/", 1)[1].split("/", 1)[0].strip() if "/sites/" in path else "CX_1"
+
+    if not host or not site:
+        raise ValueError(f"Invalid Oracle Cloud HCM slug/URL for {company.name}: {ats_slug}")
+
+    endpoint = f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions"
+    postings: list[RawJobPosting] = []
+    seen_ids: set[str] = set()
+    total_global = 0
+    india_matched = 0
+    offset = 0
+    page_size = 25
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+        "Accept": "application/json",
+    }
+
+    while len(postings) < limit and offset < 500:
+        url = (
+            f"{endpoint}"
+            f"?onlyData=true&expand=requisitionList.secondaryLocations"
+            f"&finder=findReqs;siteNumber={site}"
+            f",facetsList=LOCATIONS%3BWORK_LOCATIONS%3BWORKPLACE_TYPES%3BTITLES%3BCATEGORIES%3BORGANIZATIONS%3BPOSTING_DATES%3BFLEX_FIELDS"
+            f",limit={page_size},offset={offset},keyword=India"
+        )
+        resp = await client.get(url, headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
+        items = data.get("items") or []
+        if not items:
+            break
+        bucket = items[0]
+        if offset == 0:
+            total_global = int(bucket.get("TotalJobsCount") or 0)
+        reqs = bucket.get("requisitionList") or []
+        if not reqs:
+            break
+
+        for req in reqs:
+            ext_id = str(req.get("Id") or "").strip()
+            title = str(req.get("Title") or "").strip()
+            if not ext_id or not title or ext_id in seen_ids:
+                continue
+            seen_ids.add(ext_id)
+
+            locs: list[str] = []
+            primary_loc = str(req.get("PrimaryLocation") or "").strip()
+            if primary_loc:
+                locs.append(primary_loc)
+            for sec in req.get("secondaryLocations") or []:
+                if isinstance(sec, dict):
+                    s_name = str(sec.get("Name") or "").strip()
+                    if s_name and s_name not in locs:
+                        locs.append(s_name)
+
+            loc_blob = " | ".join(locs) if locs else "India"
+            if not is_india_location(loc_blob):
+                continue
+            india_matched += 1
+
+            raw_desc = (
+                req.get("ExternalDescriptionStr")
+                or req.get("ShortDescriptionStr")
+                or req.get("ExternalQualificationsStr")
+                or ""
+            )
+            desc_clean = clean_html_preserving_formatting(str(raw_desc)) if raw_desc else ""
+            workplace = str(req.get("WorkplaceType") or "").strip() or None
+            posted_at = parse_date_to_iso(req.get("PostedDate"))
+            apply_url = f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{ext_id}"
+
+            postings.append(
+                RawJobPosting(
+                    external_job_id=ext_id,
+                    company_name=company.name,
+                    title=title,
+                    description=desc_clean[:12000] if desc_clean else None,
+                    locations=locs or ["India"],
+                    workplace_type=normalize_workplace_type(workplace, title, loc_blob, desc_clean[:400]),
+                    raw_experience_text=None,
+                    skills_hint=[],
+                    apply_url=apply_url,
+                    posted_at=posted_at,
+                )
+            )
+            if len(postings) >= limit:
+                break
+
+        if not bucket.get("hasMore") and len(reqs) < page_size:
+            break
+        offset += page_size
+
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=max(total_global, len(postings)),
+        india_matched=india_matched,
+        endpoint_url=endpoint,
+    )
+
+
+async def _fetch_phenom_jobs(
+    client: httpx.AsyncClient,
+    company: Company,
+    ats_slug: str,
+    *,
+    limit: int = 250,
+) -> AdapterFetchOutcome:
+    """Fetch India jobs via Phenom People `/widgets` public JSON API (e.g. ABB)."""
+    from app.fetchers.utils import normalize_workplace_type
+    from app.services.job_description_hydrator import clean_html_preserving_formatting
+
+    host = (ats_slug or "").strip().lower().removeprefix("https://").removeprefix("http://").split("/", 1)[0]
+    if not host:
+        parsed = urlparse(company.career_portal_url or "")
+        host = (parsed.netloc or "").strip().lower()
+    if not host:
+        raise ValueError(f"Invalid Phenom host for {company.name}: {ats_slug}")
+
+    endpoint = f"https://{host}/widgets"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json",
+        "Origin": f"https://{host}",
+        "Referer": f"https://{host}/global/en/search-results?keywords=india",
+    }
+
+    postings: list[RawJobPosting] = []
+    seen_ids: set[str] = set()
+    total_global = 0
+    offset = 0
+    page_size = 50
+
+    while len(postings) < limit and offset < 500:
+        payload = {
+            "lang": "en_global",
+            "deviceType": "desktop",
+            "country": "global",
+            "pageName": "search-results",
+            "ddoKey": "refineSearch",
+            "sortBy": "",
+            "subsearch": "",
+            "from": offset,
+            "jobs": True,
+            "counts": offset == 0,
+            "all_fields": ["country", "city", "category"],
+            "size": page_size,
+            "clearAll": False,
+            "jdsource": "facets",
+            "isSliderEnable": False,
+            "pageId": "page12",
+            "siteType": "external",
+            "keywords": "",
+            "global": True,
+            "selected_fields": {"country": ["India"]},
+        }
+        resp = await client.post(endpoint, json=payload, headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
+        rs = data.get("refineSearch") or {}
+        if offset == 0:
+            total_global = int(rs.get("totalHits") or 0)
+        jobs = (rs.get("data") or {}).get("jobs") or []
+        if not jobs:
+            break
+
+        for j in jobs:
+            ext_id = str(j.get("jobId") or j.get("reqId") or "").strip()
+            title = str(j.get("title") or "").strip()
+            if not ext_id or not title or ext_id in seen_ids:
+                continue
+            seen_ids.add(ext_id)
+
+            loc = str(j.get("location") or "").strip()
+            if not loc:
+                parts = [str(j.get(k) or "").strip() for k in ("city", "state", "country")]
+                loc = ", ".join(p for p in parts if p) or "India"
+            if not is_india_location(loc):
+                continue
+
+            desc_raw = str(j.get("descriptionTeaser") or j.get("description") or "").strip()
+            desc_clean = clean_html_preserving_formatting(desc_raw) if desc_raw else ""
+            apply_url = str(j.get("applyUrl") or "").strip()
+            if not apply_url:
+                apply_url = f"https://{host}/global/en/job/{ext_id}"
+            posted_at = parse_date_to_iso(j.get("postedDate") or j.get("dateCreated"))
+            work_mode = str(j.get("type") or "").strip() or None
+
+            postings.append(
+                RawJobPosting(
+                    external_job_id=ext_id,
+                    company_name=company.name,
+                    title=title,
+                    description=desc_clean[:12000] if desc_clean else None,
+                    locations=[loc],
+                    workplace_type=normalize_workplace_type(work_mode, title, loc, desc_clean[:400]),
+                    raw_experience_text=None,
+                    skills_hint=[],
+                    apply_url=apply_url,
+                    posted_at=posted_at,
+                )
+            )
+            if len(postings) >= limit:
+                break
+
+        if len(jobs) < page_size:
+            break
+        offset += page_size
+
+    return AdapterFetchOutcome(
+        postings=postings,
+        total_global=max(total_global, len(postings)),
+        india_matched=len(postings),
+        endpoint_url=endpoint,
+    )
+
+
 async def _fetch_company_postings(
     company: Company,
     *,
@@ -1098,6 +1341,10 @@ async def _fetch_company_postings(
         )
     elif ats_type == "amazon":
         outcome = await _fetch_amazon_jobs(client, company, limit=min(limit, 300))
+    elif ats_type == "oracle_hcm":
+        outcome = await _fetch_oracle_hcm_jobs(client, company, ats_slug, limit=min(limit, 250))
+    elif ats_type == "phenom":
+        outcome = await _fetch_phenom_jobs(client, company, ats_slug, limit=min(limit, 250))
     else:
         raise ValueError(f"Unsupported ATS type '{ats_type}' for config-driven sync.")
 

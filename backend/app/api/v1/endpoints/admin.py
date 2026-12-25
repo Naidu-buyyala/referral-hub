@@ -2171,7 +2171,7 @@ async def list_ingest_companies(
     """Return slim, paginated company ingestion status with a single aggregated query."""
     from sqlalchemy import case, text
 
-    where_clauses: list[str] = []
+    where_clauses: list[str] = ["c.is_active = true"]
     params: dict[str, Any] = {"limit": limit, "offset": offset}
 
     if search and search.strip():
@@ -2229,6 +2229,7 @@ async def list_ingest_companies(
             COALESCE(SUM(COALESCE(jc.active_jobs_count, 0)), 0)::int AS total_active_jobs
         FROM companies c
         LEFT JOIN jc ON jc.company_id = c.id
+        WHERE c.is_active = true
     """
     summary_row = (await db.execute(text(summary_sql))).mappings().one()
 

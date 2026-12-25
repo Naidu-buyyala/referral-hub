@@ -235,6 +235,126 @@ async def _fetch_adp_via_playwright(cfg: CompanyConfig) -> tuple[list[RawJobPost
     return jobs, total_found
 
 
+async def _fetch_darwinbox_via_playwright(cfg: CompanyConfig) -> tuple[list[RawJobPosting], int]:
+    """Zero-cost Playwright extractor for Cloudflare-protected Darwinbox `*.darwinbox.in` portals."""
+    from playwright.async_api import async_playwright
+
+    raw_url = (cfg.career_portal_url or "").strip()
+    host = urlparse(raw_url).netloc.lower() or f"{cfg.slug}.darwinbox.in"
+    if host in ("darwinbox.com", "www.darwinbox.com"):
+        host = "dbx.darwinbox.in"
+    # Note: Darwinbox SPA route is case-sensitive (`/careers/allJobs` with capital J)
+    portal_url = f"https://{host}/ms/candidatev2/main/careers/allJobs"
+
+    jobs: list[RawJobPosting] = []
+    seen_ids: set[str] = set()
+    raw_items: list[dict[str, Any]] = []
+
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+        )
+        ctx = None
+        try:
+            ctx = await browser.new_context(
+                user_agent=(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                )
+            )
+            page = await ctx.new_page()
+
+            async def _on_response(resp: Any) -> None:
+                if "candidateapi/job/alljobs" in resp.url.lower() and resp.status == 200:
+                    try:
+                        data = await resp.json()
+                        if isinstance(data, dict) and isinstance(data.get("data"), list):
+                            raw_items.extend(data["data"])
+                    except Exception:
+                        pass
+
+            page.on("response", _on_response)
+            await page.goto(portal_url, wait_until="networkidle", timeout=30000)
+            await page.wait_for_timeout(1500)
+
+            # Fallback: fetch the same JSON endpoint inside the authenticated browser context
+            if not raw_items:
+                try:
+                    data = await page.evaluate(
+                        """async () => {
+                            const r = await fetch('/ms/candidateapi/job/alljobs?companyId=main');
+                            if (!r.ok) return null;
+                            return await r.json();
+                        }"""
+                    )
+                    if isinstance(data, dict) and isinstance(data.get("data"), list):
+                        raw_items.extend(data["data"])
+                except Exception:
+                    pass
+        finally:
+            if ctx is not None:
+                try:
+                    await ctx.close()
+                except Exception:
+                    pass
+            await browser.close()
+
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        title = str(
+            item.get("designation_display_name")
+            or item.get("title")
+            or item.get("job_title")
+            or ""
+        ).strip()
+        jid = str(item.get("id") or item.get("_id") or "").strip()
+        if not title or not jid or jid in seen_ids:
+            continue
+        seen_ids.add(jid)
+
+        # Extract location cleanly (Darwinbox may use string, list, or nested dict)
+        loc_raw = ""
+        for k in ("office_location", "location", "city", "locations", "job_location"):
+            val = item.get(k)
+            if isinstance(val, str) and val.strip():
+                loc_raw = val.strip()
+                break
+            if isinstance(val, list) and val:
+                loc_raw = ", ".join(str(x) for x in val[:3] if x)
+                break
+        if loc_raw and not is_india_or_india_remote(loc_raw) and "india" not in loc_raw.lower():
+            continue
+        locs = normalize_india_locations([loc_raw or "India"], filter_to_india=True) or ["India"]
+
+        exp_from = str(item.get("experience_from") or "").strip()
+        exp_to = str(item.get("experience_to") or "").strip()
+        exp_label = str(item.get("experience") or "").strip() or (
+            f"{exp_from}-{exp_to} years" if exp_from and exp_to else None
+        )
+        apply_url = f"https://{host}/ms/candidatev2/main/careers/jobDetails/{jid}"
+
+        jobs.append(
+            RawJobPosting(
+                external_job_id=f"dbx-{jid[:40]}",
+                company_name=cfg.name,
+                title=title[:250],
+                description=(str(item.get("jd") or item.get("job_description") or "").strip()[:3000] or None),
+                locations=locs,
+                workplace_type=normalize_workplace_type(None, loc_raw, title, ""),
+                apply_url=apply_url,
+                raw_metadata={
+                    "source": "playwright_darwinbox",
+                    "experience": exp_label,
+                    "needs_description_hydration": False,
+                },
+            )
+        )
+
+    return jobs, len(raw_items)
+
+
 async def fetch_scout_indexed_company(
     cfg: CompanyConfig,
 ) -> tuple[list[RawJobPosting], CompanyTelemetry]:
@@ -245,6 +365,40 @@ async def fetch_scout_indexed_company(
     raw_results: list[dict[str, str]] = []
     provider = ""
     error_msg: str | None = None
+
+    # Zero-key Playwright fallback for Darwinbox portals when no search grounding API key is configured
+    portal_low = (cfg.career_portal_url or "").lower()
+    if (
+        ("darwinbox.in" in portal_low or cfg.slug == "darwinbox")
+        and not settings.gemini_api_key
+        and not settings.serper_api_key
+    ):
+        try:
+            dbx_jobs, dbx_total = await _fetch_darwinbox_via_playwright(cfg)
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            return dbx_jobs, CompanyTelemetry(
+                company=cfg.name,
+                status="success" if dbx_jobs else "partial",
+                jobs_fetched=len(dbx_jobs),
+                fetched=dbx_total,
+                india_matched=len(dbx_jobs),
+                total_available=dbx_total,
+                latency_ms=latency_ms,
+                error_message=None if dbx_jobs else "No active India openings on Darwinbox portal",
+            )
+        except Exception as exc:
+            error_msg = f"{type(exc).__name__}: {str(exc)[:200]}"
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            return [], CompanyTelemetry(
+                company=cfg.name,
+                status="error",
+                jobs_fetched=0,
+                fetched=0,
+                india_matched=0,
+                total_available=None,
+                latency_ms=latency_ms,
+                error_message=error_msg,
+            )
 
     # If ADP and no search grounding API key is configured, use direct Playwright fallback
     if cfg.slug == "adp" and not settings.gemini_api_key and not settings.serper_api_key:

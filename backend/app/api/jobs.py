@@ -640,12 +640,8 @@ async def list_jobs(
     if not walkin_only:
         effective_days = 15 if posted_within_days <= 0 else min(posted_within_days, 15)
         cutoff = datetime.now(timezone.utc) - timedelta(days=effective_days)
-        filters.append(
-            or_(
-                Job.posted_at >= cutoff,
-                and_(Job.posted_at.is_(None), Job.last_seen_at >= cutoff),
-            )
-        )
+        # Strict freshness: require a verified posted_at >= cutoff (never let undated 2021 jobs sneak in via last_seen_at)
+        filters.append(Job.posted_at >= cutoff)
 
     shortlist_profile = None
     if shortlist_only:
@@ -1080,12 +1076,7 @@ async def get_job_facets(
     ]
     effective_days = 15 if posted_within_days <= 0 else min(posted_within_days, 15)
     cutoff = datetime.now(timezone.utc) - timedelta(days=effective_days)
-    fresh_filters.append(
-        or_(
-            Job.posted_at >= cutoff,
-            and_(Job.posted_at.is_(None), Job.last_seen_at >= cutoff),
-        )
-    )
+    fresh_filters.append(Job.posted_at >= cutoff)
     fresh_clause = and_(*fresh_filters)
 
     company_rows = (
