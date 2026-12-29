@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import re
 import statistics
+import tempfile
 import time
 import uuid
 from collections import defaultdict
@@ -42,7 +44,7 @@ from app.db.models import (
 from app.db.session import get_db
 from app.services.ats_scorer import compute_ats_score
 from app.services.pro_service import tier_pricing
-from app.services.resume_parser import parse_resume_pdf_bytes
+from app.services.resume_parser import parse_resume_pdf_hybrid
 
 growth_support_router = APIRouter(tags=["growth-support"])
 
@@ -184,7 +186,20 @@ async def public_resume_roast(
         raise HTTPException(status_code=400, detail="PDF must be 5 MB or smaller.")
 
     raw_text, page_count = _extract_raw_text_in_memory(pdf_bytes)
-    parsed = parse_resume_pdf_bytes(pdf_bytes) if not len(raw_text.strip()) < 10 else {}
+    parsed: dict[str, Any] = {}
+    if len(raw_text.strip()) >= 10:
+        tmp_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                tmp.write(pdf_bytes)
+                tmp_path = tmp.name
+            parsed = parse_resume_pdf_hybrid(tmp_path)
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     layout_warnings, is_scanned, is_multi_col = _detect_layout_issues(raw_text, parsed)
 
