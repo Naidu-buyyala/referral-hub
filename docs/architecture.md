@@ -137,6 +137,32 @@
 
 ## 5. How to Regenerate the Presentation PDF
 ```bash
+---
+
+## 9. Phase 1 & Phase 2 Growth, Revenue, Trust & Support Features (2026-12-28)
+
+### New Public & Authenticated Routes
+- **`/resume-roast`** (`POST /api/v1/public/resume-roast`): Free, no-login, rate-limited, in-memory PDF ATS roast (flags 2-column layouts, scanned/image PDFs, broken headers, missing sections, and weak metrics; never stores uploaded files). Includes WhatsApp share + **₹49 30-Day Job Hunt Pass** CTA.
+- **`/companies/:slug`** (`GET /api/v1/public/companies/{slug}`): Public SEO company hiring page with dynamic `<title>` & meta description, **`Direct ATS Verified · Open X days`** freshness badges, verified referrers count, truthful `median_claim_minutes` (shows `"New"` when `< 3` samples), and 1-click WhatsApp share.
+- **`/referrals/custom`** (`POST /api/v1/referrals/custom-link`): Paste any external career/ATS job URL; auto-matches company domain/tier (`₹199 / ₹149 / ₹99`, defaults to `₹99` standard) and routes cleanly into `/referrals/checkout`.
+- **`/support`** (`POST /api/v1/support/tickets`, `GET /api/v1/support/my-tickets`): Searchable FAQ accordion, ticket submission form (authenticated or rate-limited public), and `My Tickets` tab.
+- **`/admin/support`** (`GET /api/v1/admin/support/tickets`, `PATCH /api/v1/admin/support/tickets/{id}`): Isolated admin-only queue strictly guarded by `require_admin`.
+
+### New Database Schema (`0027_notice_and_auto_renew`, `0028_support_tickets`)
+- `candidate_profiles.notice_period`: `"immediate" | "15_days" | "30_days" | "60_days" | "90_days"` (default `"30_days"`). Powers **`Fast-Track · Immediate Joiner`** badges and filter chip inside `Review requests`.
+- `subscriptions.auto_renew`: Boolean, default `false` — powers the **One-Time UPI Payment · No Auto-Renew** `₹49` 30-Day Job Hunt Pass.
+- `support_tickets`: `id`, `user_id` (nullable FK), `email`, `category`, `referral_request_id` (nullable FK), `subject`, `message`, `status` (`open | in_progress | resolved`), `admin_reply`, `created_at`, `updated_at`.
+
+### Checkout Trust Guardrails (`/referrals/checkout`)
+- **Scam-Shield Trust Strip** directly above payment button (*Escrow-Held Guarantee · 24h Auto-Refund via Razorpay*, *Verified Work-Email Referrers · Timestamped ATS Proof*, WhatsApp warning).
+- **Required Pre-Referral Duplicate Check** checkbox (*"I confirm I have NOT directly applied to this exact requisition ID in the past 6 months."*).
+
+### New Enterprise ATS Adapters (`ats_sync_service.py`)
+- **`oracle_hcm`**: Public Oracle Cloud HCM REST API (`recruitingCEJobRequisitions`) — 112 enterprises mapped.
+- **`phenom`**: Public Phenom People `/widgets` JSON API (`ABB`, `Cisco`, `HPE`, `NTT DATA`, `DHL`, `State Street`, etc.) — 92 sites mapped.
+
+---
+
 backend/.venv/Scripts/python.exe backend/scripts/build_architecture_pdf.py
 ```
 Outputs: **`docs/ReferHub_Architecture_and_Features.pdf`**

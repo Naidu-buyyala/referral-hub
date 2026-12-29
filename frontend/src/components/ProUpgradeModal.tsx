@@ -82,7 +82,7 @@ export default function ProUpgradeModal({
         <div className="flex items-center gap-2 text-indigo-600">
           <Sparkles className="h-5 w-5" />
           <span className="text-xs font-bold uppercase tracking-wider">
-            ReferHub Pro
+            30-Day Job Hunt Pass
           </span>
         </div>
 
@@ -99,14 +99,19 @@ export default function ProUpgradeModal({
         )}
 
         <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/70 p-4">
-          <div className="flex items-baseline gap-1">
+          <div className="flex flex-wrap items-baseline gap-1.5">
             <span className="font-heading text-3xl font-extrabold text-slate-950">
               ₹49
             </span>
-            <span className="text-sm font-medium text-slate-500">/ month</span>
+            <span className="text-sm font-semibold text-slate-700">
+              30-Day Job Hunt Pass
+            </span>
           </div>
+          <p className="mt-1 text-xs font-semibold text-emerald-700">
+            One-Time UPI Payment · No Auto-Renew
+          </p>
           <p className="mt-1 text-xs text-slate-600">
-            Or invite a friend — get <strong>1 month free</strong> when they complete their first referral.
+            Or invite a friend — get <strong>+30 days free</strong> when they complete their first referral.
           </p>
         </div>
 

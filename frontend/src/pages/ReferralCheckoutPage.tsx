@@ -82,6 +82,7 @@ export default function ReferralCheckoutPage({
   } | null>(null);
   const resumeInputRef = useRef<HTMLInputElement>(null);
   const [useWalletCredits, setUseWalletCredits] = useState(false);
+  const [noDuplicateConfirmed, setNoDuplicateConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [requestingWaitlist, setRequestingWaitlist] = useState(false);
   const [confirmedRequest, setConfirmedRequest] = useState<ReferralRequestOut | null>(
@@ -1080,13 +1081,35 @@ export default function ReferralCheckoutPage({
               </label>
             )}
 
-            {/* 24-Hour SLA Guarantee Callout */}
-            <div className="flex items-start gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <span>
-                Full refund if we’re unable to refer you within 24 hours.
-              </span>
+            {/* Scam-Shield Trust Strip */}
+            <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3 text-xs text-emerald-950">
+              <div className="flex items-start gap-2 font-semibold">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>Escrow-Held Guarantee · 24h Auto-Refund via Razorpay</span>
+              </div>
+              <div className="flex items-start gap-2 font-semibold">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>Verified Work-Email Referrers · Timestamped ATS Proof</span>
+              </div>
+              <p className="pl-6 text-[11px] text-emerald-800">
+                Never pay individuals on WhatsApp — funds stay in escrow until verified proof is uploaded.
+              </p>
             </div>
+
+            {/* Required Pre-Referral Duplicate Application Check */}
+            {job.is_referral_available && user && meetsProfileGate && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={noDuplicateConfirmed}
+                  onChange={(e) => setNoDuplicateConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>
+                  I confirm I have <strong>NOT</strong> directly applied to this exact requisition ID in the past 6 months.
+                </span>
+              </label>
+            )}
 
             {/* Primary Checkout CTA */}
             {!job.is_referral_available ? (
@@ -1123,7 +1146,7 @@ export default function ReferralCheckoutPage({
             ) : (
               <button
                 type="button"
-                disabled={submitting || Boolean(confirmedRequest)}
+                disabled={submitting || Boolean(confirmedRequest) || !noDuplicateConfirmed}
                 onClick={handleCheckoutSubmit}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
               >

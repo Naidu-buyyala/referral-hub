@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Compass,
   Database,
+  HelpCircle,
   Inbox,
   LogIn,
   LogOut,
@@ -34,6 +35,10 @@ export type AppRoute =
   | "/admin"
   | "/admin/ingest"
   | "/admin/operations"
+  | "/admin/support"
+  | "/support"
+  | "/resume-roast"
+  | "/referrals/custom"
   | "/login"
   | "/register";
 
@@ -705,6 +710,17 @@ export default function Navbar({
                         Get App
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        onNavigate("/support");
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5 text-indigo-600" />
+                      Support &amp; Help
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

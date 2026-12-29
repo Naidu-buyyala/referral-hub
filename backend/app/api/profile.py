@@ -71,6 +71,8 @@ async def update_my_profile(
     ]
     profile.current_salary_lpa = payload.current_salary_lpa
     profile.expected_salary_lpa = payload.expected_salary_lpa
+    if payload.notice_period in {"immediate", "15_days", "30_days", "60_days", "90_days"}:
+        profile.notice_period = payload.notice_period
     profile.skills = list(
         dict.fromkeys(skill.strip() for skill in payload.skills if skill and skill.strip())
     )

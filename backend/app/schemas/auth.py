@@ -44,6 +44,7 @@ class CandidateProfileOut(BaseModel):
     preferred_locations: list[str] = Field(default_factory=list)
     current_salary_lpa: float | None = None
     expected_salary_lpa: float | None = None
+    notice_period: str = "30_days"
     skills: list[str] = Field(default_factory=list)
     linkedin_url: str | None = None
     github_url: str | None = None
@@ -64,6 +65,7 @@ class CandidateProfileUpdate(BaseModel):
     preferred_locations: list[str] = Field(default_factory=list)
     current_salary_lpa: float | None = Field(default=None, ge=0.0, le=500.0)
     expected_salary_lpa: float | None = Field(default=None, ge=0.0, le=500.0)
+    notice_period: str | None = Field(default=None, max_length=20)
     skills: list[str] = Field(default_factory=list)
     linkedin_url: str | None = Field(default=None, max_length=512)
     github_url: str | None = Field(default=None, max_length=512)

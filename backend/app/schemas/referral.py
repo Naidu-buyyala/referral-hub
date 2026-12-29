@@ -155,6 +155,7 @@ class CandidateSnapshotForReferrer(BaseModel):
     current_company: str | None = None
     total_experience_years: float = 0.0
     current_location: str | None = None
+    notice_period: str = "30_days"
     skills: list[str] = Field(default_factory=list)
     linkedin_url: str | None = None
     github_url: str | None = None

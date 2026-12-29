@@ -5,7 +5,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, delete, exists, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezone import IST_ZONE
@@ -18,9 +18,9 @@ from app.services.sla_service import (
 
 logger = logging.getLogger(__name__)
 
-UNSEEN_ARCHIVE_DAYS = 7
+UNSEEN_ARCHIVE_DAYS = 30
 POSTED_ARCHIVE_DAYS = 45
-HARD_PURGE_DAYS = 60
+HARD_PURGE_DAYS = 45
 
 
 async def run_job_retention_cleanup(session: AsyncSession) -> dict[str, int]:
@@ -45,7 +45,7 @@ async def run_job_retention_cleanup(session: AsyncSession) -> dict[str, int]:
                     Job.source_type == "synced_portal",
                     or_(
                         Job.last_seen_at < unseen_cutoff,
-                        Job.posted_at < posted_cutoff,
+                        func.coalesce(Job.posted_at, Job.first_seen_at) < posted_cutoff,
                     ),
                 ),
                 and_(
@@ -64,32 +64,33 @@ async def run_job_retention_cleanup(session: AsyncSession) -> dict[str, int]:
     released_claims = await release_stale_claimed_requests(session, commit=False)
     closed_job_refunds = await refund_open_requests_for_closed_jobs(session, commit=False)
 
-    # 2. Hard-delete archived jobs (>60 days old) that have no referral requests attached
+    # 2. Hard-delete archived jobs (>45 days old) that have no referral requests attached
     purge_stmt = delete(Job).where(
         Job.is_active.is_(False),
         Job.source_type == "synced_portal",
-        func.coalesce(Job.posted_at, Job.last_seen_at) < purge_cutoff,
+        func.coalesce(Job.posted_at, Job.first_seen_at) < purge_cutoff,
         ~exists(select(ReferralRequest.id).where(ReferralRequest.job_id == Job.id)),
     )
     purge_res = await session.execute(purge_stmt)
     purged_count = int(purge_res.rowcount or 0)
 
-    # 3. Refresh active job counts cleanly when any rows changed
+    # 3. Refresh active job counts cleanly in a single SQL pass
     if archived_count > 0 or purged_count > 0:
-        companies = (await session.execute(select(Company))).scalars().all()
-        for company in companies:
-            cnt = int(
-                (
-                    await session.execute(
-                        select(func.count(Job.id)).where(
-                            Job.company_id == company.id,
-                            Job.is_active.is_(True),
-                        )
-                    )
-                ).scalar_one()
-                or 0
+        await session.execute(
+            text(
+                """
+                UPDATE companies c
+                SET active_jobs_count = COALESCE(sub.cnt, 0)
+                FROM (
+                    SELECT c2.id, COUNT(j.id)::int AS cnt
+                    FROM companies c2
+                    LEFT JOIN jobs j ON j.company_id = c2.id AND j.is_active = true
+                    GROUP BY c2.id
+                ) sub
+                WHERE c.id = sub.id AND c.active_jobs_count <> sub.cnt
+                """
             )
-            company.active_jobs_count = cnt
+        )
 
     await session.commit()
     return {

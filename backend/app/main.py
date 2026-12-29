@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import router as auth_router
+from app.api.growth_support import growth_support_router
 from app.api.deps import require_admin
 from app.api.jobs import (
     companies_router,
@@ -199,6 +200,7 @@ app.include_router(insights_router)
 app.include_router(users_router)
 app.include_router(notifications_router)
 app.include_router(webhooks_router)
+app.include_router(growth_support_router)
 
 
 @app.get("/health")

@@ -60,6 +60,7 @@ export default function ReferrerInboxPage({
   const [requests, setRequests] = useState<ReferralRequestOut[]>([]);
   const [loading, setLoading] = useState(false);
   const [sortBy, setSortBy] = useState<"match_desc" | "expiring_soon">("match_desc");
+  const [fastTrackOnly, setFastTrackOnly] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [submittingProofId, setSubmittingProofId] = useState<string | null>(null);
   const [proofFiles, setProofFiles] = useState<Record<string, File | null>>({});
@@ -259,6 +260,17 @@ export default function ReferrerInboxPage({
           >
             Earnings &amp; Payouts →
           </button>
+          <button
+            type="button"
+            onClick={() => setFastTrackOnly((v) => !v)}
+            className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+              fastTrackOnly
+                ? "border-emerald-500 bg-emerald-600 text-white"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+            }`}
+          >
+            Fast-Track / Immediate
+          </button>
           <select
             value={sortBy}
             onChange={(e) =>
@@ -290,14 +302,16 @@ export default function ReferrerInboxPage({
 
       {loading ? (
         <SkeletonCard rows={3} />
-      ) : requests.length === 0 ? (
+      ) : requests.filter((r) => !fastTrackOnly || r.candidate?.notice_period === "immediate" || r.candidate?.notice_period === "15_days").length === 0 ? (
         <EmptyState
           title={`No open referral requests for ${companyName} yet`}
           description={`When candidates broadcast escrow-backed referral requests for ${companyName}, they will appear here sorted by match score.`}
         />
       ) : (
         <div className="space-y-4">
-          {requests.map((req) => {
+          {requests
+            .filter((r) => !fastTrackOnly || r.candidate?.notice_period === "immediate" || r.candidate?.notice_period === "15_days")
+            .map((req) => {
             const cand = req.candidate;
             const isOpen = req.status === "open_for_referrers";
             const isClaimed = req.status === "claimed_in_progress";
@@ -347,6 +361,10 @@ export default function ReferrerInboxPage({
                           <Badge variant="emerald">
                             Approved • ₹{req.referrer_payout_inr ?? 70} Scheduled for Saturday
                           </Badge>
+                        )}
+                        {(req.candidate?.notice_period === "immediate" ||
+                          req.candidate?.notice_period === "15_days") && (
+                          <Badge variant="emerald">Fast-Track · Immediate Joiner</Badge>
                         )}
                       </div>
 

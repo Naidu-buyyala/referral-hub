@@ -70,13 +70,13 @@ export default function ProInviteCard() {
             </h3>
             {info.is_pro ? (
               <Badge variant="emerald">
-                Pro Active
+                30-Day Pass Active
                 {info.current_period_end
-                  ? ` · until ${new Date(info.current_period_end).toLocaleDateString()}`
+                  ? ` · expires ${new Date(info.current_period_end).toLocaleDateString()} (no auto-renew)`
                   : ""}
               </Badge>
             ) : (
-              <Badge variant="indigo">₹49 / month</Badge>
+              <Badge variant="indigo">₹49 · 30-Day Pass (No Auto-Renew)</Badge>
             )}
           </div>
           <p className="text-xs text-slate-600">
@@ -110,7 +110,7 @@ export default function ProInviteCard() {
             className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Upgrade to Pro — ₹49/mo
+            Get 30-Day Pass — ₹49 (One-Time)
           </button>
         )}
       </Card>

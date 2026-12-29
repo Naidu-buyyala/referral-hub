@@ -190,6 +190,7 @@ def _serialize_referral(
             current_company=prof.current_company if prof else None,
             total_experience_years=prof.total_experience_years if prof else 0.0,
             current_location=prof.current_location if prof else None,
+            notice_period=(getattr(prof, "notice_period", None) or "30_days") if prof else "30_days",
             skills=list(prof.skills or []) if prof else [],
             linkedin_url=prof.linkedin_url if prof else None,
             github_url=prof.github_url if prof else None,

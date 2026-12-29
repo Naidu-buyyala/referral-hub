@@ -57,6 +57,7 @@ export default function ProfilePage({
   const [preferredLocations, setPreferredLocations] = useState<string[]>([]);
   const [currentSalaryLpa, setCurrentSalaryLpa] = useState("");
   const [expectedSalaryLpa, setExpectedSalaryLpa] = useState("");
+  const [noticePeriod, setNoticePeriod] = useState("30_days");
   const [skills, setSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
@@ -83,6 +84,7 @@ export default function ProfilePage({
     setExpectedSalaryLpa(
       p.expected_salary_lpa != null ? String(p.expected_salary_lpa) : ""
     );
+    setNoticePeriod(p.notice_period || "30_days");
     setSkills(p.skills ?? []);
     setLinkedinUrl(p.linkedin_url ?? "");
     setGithubUrl(p.github_url ?? "");
@@ -249,6 +251,7 @@ export default function ProfilePage({
         expected_salary_lpa: expectedSalaryLpa.trim()
           ? Number(expectedSalaryLpa)
           : null,
+        notice_period: noticePeriod,
         skills,
         linkedin_url: linkedinUrl || null,
         github_url: githubUrl || null,
@@ -529,6 +532,22 @@ export default function ProfilePage({
                     placeholder="e.g. 18"
                     className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:bg-white focus:outline-none"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold tracking-wider text-slate-600 uppercase">
+                    Notice Period
+                  </label>
+                  <select
+                    value={noticePeriod}
+                    onChange={(e) => setNoticePeriod(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  >
+                    <option value="immediate">Immediate Joiner (Fast-Track)</option>
+                    <option value="15_days">15 Days (Fast-Track)</option>
+                    <option value="30_days">30 Days</option>
+                    <option value="60_days">60 Days</option>
+                    <option value="90_days">90 Days</option>
+                  </select>
                 </div>
               </div>
 

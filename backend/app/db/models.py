@@ -226,6 +226,9 @@ class CandidateProfile(Base):
     total_experience_years: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     current_location: Mapped[str | None] = mapped_column(String(120), nullable=True)
     preferred_locations: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    notice_period: Mapped[str] = mapped_column(
+        String(20), default="30_days", server_default="30_days", nullable=False
+    )
     current_salary_lpa: Mapped[float | None] = mapped_column(Float, nullable=True)
     expected_salary_lpa: Mapped[float | None] = mapped_column(Float, nullable=True)
     skills: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
@@ -781,6 +784,9 @@ class Subscription(Base):
     plan: Mapped[str] = mapped_column(String(20), default="free", nullable=False)
     amount_inr: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
+    auto_renew: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     current_period_end: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -824,6 +830,43 @@ class JobResume(Base):
     interview_prep: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class SupportTicket(Base):
+    """Customer support & refund inquiry tickets."""
+
+    __tablename__ = "support_tickets"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    category: Mapped[str] = mapped_column(
+        String(40), default="other", server_default="other", nullable=False
+    )
+    referral_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("referral_requests.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="open", server_default="open", index=True, nullable=False
+    )
+    admin_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

@@ -232,6 +232,7 @@ def serialize_profile(profile: CandidateProfile) -> CandidateProfileOut:
         preferred_locations=list(profile.preferred_locations or []),
         current_salary_lpa=profile.current_salary_lpa,
         expected_salary_lpa=profile.expected_salary_lpa,
+        notice_period=getattr(profile, "notice_period", None) or "30_days",
         skills=[clean_resume_text(s) for s in (profile.skills or []) if clean_resume_text(s)],
         linkedin_url=profile.linkedin_url,
         github_url=profile.github_url,

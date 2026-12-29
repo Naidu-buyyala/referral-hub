@@ -24,7 +24,12 @@ import WalkInInterviewsPage from "./pages/WalkInInterviewsPage";
 const AdminDashboardPage = lazy(() => import("./pages/AdminDashboardPage"));
 const AdminOperationsPage = lazy(() => import("./pages/AdminOperationsPage"));
 const AdminLoginPage = lazy(() => import("./pages/AdminLoginPage"));
+const AdminSupportPage = lazy(() => import("./pages/AdminSupportPage"));
+const CompanyPublicPage = lazy(() => import("./pages/CompanyPublicPage"));
+const CustomLinkPage = lazy(() => import("./pages/CustomLinkPage"));
 const IngestConsolePage = lazy(() => import("./pages/IngestConsolePage"));
+const ResumeRoastPage = lazy(() => import("./pages/ResumeRoastPage"));
+const SupportPage = lazy(() => import("./pages/SupportPage"));
 
 function resolveRoute(pathname: string): AppRoute {
   if (pathname.startsWith("/admin/operations")) return "/admin/operations";
@@ -111,6 +116,19 @@ export default function App() {
   }, [route]);
 
   const tailorMatch = pathname.match(/^\/jobs\/([^/]+)\/tailor-resume\/?$/);
+  const companyPublicMatch = pathname.match(/^\/companies\/([^/]+)\/?$/);
+  const isResumeRoast = pathname.startsWith("/resume-roast");
+  const isSupportPage = pathname === "/support" || pathname.startsWith("/support/");
+  const isAdminSupportPage = pathname.startsWith("/admin/support");
+  const isCustomLinkPage = pathname.startsWith("/referrals/custom");
+  const isCustomOverlayRoute = Boolean(
+    tailorMatch ||
+      companyPublicMatch ||
+      isResumeRoast ||
+      isSupportPage ||
+      isAdminSupportPage ||
+      isCustomLinkPage
+  );
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-20 text-slate-900 md:pb-0">
@@ -122,7 +140,7 @@ export default function App() {
       />
 
       <main>
-        {route === "/" && !tailorMatch && (
+        {route === "/" && !isCustomOverlayRoute && (
           <LandingPage
             onExploreJobs={(company) => {
               if (company) setInitialCompanyFilter(company);
@@ -197,7 +215,7 @@ export default function App() {
           />
         )}
 
-        {route === "/admin" && (
+        {route === "/admin" && !isAdminSupportPage && (
           <AdminRoute onRedirect={redirectToJobs}>
             <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
               <AdminDashboardPage />
@@ -251,7 +269,39 @@ export default function App() {
           />
         )}
 
-        {(route === "/login" || route === "/register") && !tailorMatch && (
+        {isAdminSupportPage && (
+          <ProtectedAdminRoute onRedirect={() => navigate("/admin/login" as AppRoute)}>
+            <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+              <AdminSupportPage />
+            </Suspense>
+          </ProtectedAdminRoute>
+        )}
+
+        {isResumeRoast && (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+            <ResumeRoastPage onNavigate={(path) => navigate(path)} />
+          </Suspense>
+        )}
+
+        {companyPublicMatch && (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+            <CompanyPublicPage slug={companyPublicMatch[1]} onNavigate={(path) => navigate(path)} />
+          </Suspense>
+        )}
+
+        {isCustomLinkPage && (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+            <CustomLinkPage onNavigate={(path) => navigate(path)} />
+          </Suspense>
+        )}
+
+        {isSupportPage && (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading...</div>}>
+            <SupportPage />
+          </Suspense>
+        )}
+
+        {(route === "/login" || route === "/register") && !isCustomOverlayRoute && (
           <AuthPage
             mode={route === "/login" ? "login" : "register"}
             onNavigate={(path) => navigate(path)}
@@ -268,6 +318,27 @@ export default function App() {
             <span>
               Verified Employee Job Referrals in India • 24-Hour Escrow SLA
             </span>
+            <button
+              type="button"
+              onClick={() => navigate("/resume-roast")}
+              className="font-semibold text-indigo-600 hover:underline"
+            >
+              Free Resume Roast
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/referrals/custom")}
+              className="font-semibold text-slate-600 hover:text-indigo-600 hover:underline"
+            >
+              Paste Job Link
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/support")}
+              className="font-semibold text-slate-600 hover:text-indigo-600 hover:underline"
+            >
+              Support & FAQ
+            </button>
           </div>
           {!appDl.isNative && (
             <div className="flex items-center gap-2">

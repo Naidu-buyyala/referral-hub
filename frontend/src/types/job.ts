@@ -136,6 +136,7 @@ export interface CandidateProfileOut {
   preferred_locations: string[];
   current_salary_lpa?: number | null;
   expected_salary_lpa?: number | null;
+  notice_period?: string;
   skills: string[];
   linkedin_url: string | null;
   github_url: string | null;
@@ -156,6 +157,7 @@ export interface CandidateProfileUpdate {
   preferred_locations: string[];
   current_salary_lpa?: number | null;
   expected_salary_lpa?: number | null;
+  notice_period?: string;
   skills: string[];
   linkedin_url: string | null;
   github_url: string | null;
@@ -294,6 +296,7 @@ export interface CandidateSnapshotForReferrer {
   current_company: string | null;
   total_experience_years: number;
   current_location: string | null;
+  notice_period?: string;
   skills: string[];
   linkedin_url: string | null;
   github_url: string | null;
