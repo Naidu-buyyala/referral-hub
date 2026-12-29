@@ -46,6 +46,23 @@ jobs:
         run: |
           npm run build
           npx cap sync android
+          # @capgo/native-purchases v9 requires Java 21 / AGP 9.4.1 / minSdk 26 and is only used on iOS (Apple IAP).
+          # Android uses Razorpay, so exclude the unused native module before running AGP 8.2.1 / Java 17 Gradle build.
+          node -e "
+            const fs = require('fs');
+            for (const p of ['android/capacitor.settings.gradle', 'android/app/capacitor.build.gradle']) {
+              if (!fs.existsSync(p)) continue;
+              let txt = fs.readFileSync(p, 'utf8');
+              txt = txt.replace(/include ':capgo-native-purchases'[\s\S]*?android'\)\r?\n?/g, '');
+              txt = txt.replace(/^\s*implementation project\(':capgo-native-purchases'\)\r?\n?/gm, '');
+              fs.writeFileSync(p, txt);
+            }
+            const pj = 'android/app/src/main/assets/capacitor.plugins.json';
+            if (fs.existsSync(pj)) {
+              const arr = JSON.parse(fs.readFileSync(pj, 'utf8')).filter(x => x.pkg !== '@capgo/native-purchases');
+              fs.writeFileSync(pj, JSON.stringify(arr, null, 2));
+            }
+          "
 
       - name: Build debug APK
         working-directory: frontend/android
